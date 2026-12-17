@@ -1,0 +1,42 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # অ্যান্ড্রয়েডের ফোল্ডার তৈরি করে (lib/main.dart ও pubspec.yaml অক্ষত থাকে)
+      - name: Generate Android project
+        run: flutter create --platforms=android --org com.sbstyle --project-name sb_style_beyond .
+
+      - run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Publish APK to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: SB Style Beyond (সর্বশেষ APK)
+          files: build/app/outputs/flutter-apk/app-release.apk
+          make_latest: true
