@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import 'api.dart';
@@ -45,6 +47,20 @@ class Product {
 Widget productPic(Product p, double emojiSize) {
   final fallback = Text(p.emoji, style: TextStyle(fontSize: emojiSize));
   if (p.image.isEmpty) return fallback;
+  if (p.image.startsWith('data:')) {
+    try {
+      return Image.memory(
+        base64Decode(p.image.substring(p.image.indexOf(',') + 1)),
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: double.infinity,
+        gaplessPlayback: true,
+        errorBuilder: (_, __, ___) => Center(child: fallback),
+      );
+    } catch (_) {
+      return Center(child: fallback);
+    }
+  }
   return Image.network(
     p.image,
     fit: BoxFit.cover,

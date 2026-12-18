@@ -46,6 +46,7 @@ header b{font-size:16px}
 .err{color:var(--red);font-size:13px;margin-top:8px}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:20px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
+.pvbox{height:150px;border-radius:12px;background:#eee;display:flex;align-items:center;justify-content:center;overflow:hidden;margin:6px 0 10px;color:#999}.pvbox img{width:100%;height:100%;object-fit:cover}
 </style>
 </head>
 <body>
@@ -171,16 +172,37 @@ function editProd(id){
   +'<label>নাম</label><input id="pn" value="'+esc(p.name)+'">'
   +'<div class="row"><div><label>ক্যাটাগরি</label><select id="pc">'+CATS.map(function(c){return '<option'+(c===p.cat?" selected":"")+'>'+c+'</option>'}).join("")+'</select></div><div><label>দাম (৳)</label><input id="pp" type="number" inputmode="numeric" value="'+esc(p.price)+'"></div></div>'
   +'<div class="row"><div><label>ইমোজি (ছবি না থাকলে)</label><input id="pe" value="'+esc(p.emoji)+'"></div><div><label>ব্যাকগ্রাউন্ড রং</label><input id="pb" type="color" value="'+esc(p.bg||"#fde8d7")+'" style="padding:3px;height:44px"></div></div>'
-  +'<label>ছবির লিংক (ঐচ্ছিক, https://...)</label><input id="pi" value="'+esc(p.image)+'">'
+  +'<label>পণ্যের ছবি (ঐচ্ছিক)</label>'
+  +'<div id="pv" class="pvbox">'+(p.image?'<img src="'+esc(p.image)+'" alt="">':'<span>ছবি নেই</span>')+'</div>'
+  +'<input id="pf" type="file" accept="image/*" style="display:none" onchange="pickImg(this)">'
+  +'<div class="row"><button type="button" class="btn sec" onclick="$(\'pf\').click()">📷 ছবি বাছুন</button><button type="button" class="btn sec" onclick="clearImg()">ছবি সরান</button></div>'
+  +'<input id="pi" type="hidden" value="'+esc(p.image)+'">'
   +'<label>বিবরণ</label><textarea id="pd" rows="3">'+esc(p.desc)+'</textarea>'
   +'<label><input id="pa" type="checkbox" style="width:auto" '+(p.active===false?"":"checked")+'> অ্যাপে দেখান</label>'
   +'<div class="row" style="margin-top:14px"><button class="btn" onclick="saveProd(\''+(id||"")+'\')">সেভ</button><button class="btn sec" onclick="closeM()">বন্ধ</button></div>'
   +(id?'<button class="btn red" style="width:100%;margin-top:10px" onclick="delProd(\''+id+'\')">পণ্যটি মুছুন</button>':''));
 }
+function pickImg(inp){
+  var f=inp.files&&inp.files[0];if(!f)return;
+  var r=new FileReader();
+  r.onload=function(){var im=new Image();
+    im.onload=function(){
+      var M=700,w=im.width,h=im.height,k=Math.min(1,M/Math.max(w,h));
+      var c=document.createElement("canvas");c.width=Math.round(w*k);c.height=Math.round(h*k);
+      c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+      var u=c.toDataURL("image/jpeg",0.78);
+      $("pi").value=u;$("pv").innerHTML='<img src="'+u+'" alt="">';
+      toast("ছবি ঠিক আছে — এখন সেভ চাপুন");
+    };
+    im.onerror=function(){toast("ছবিটি পড়া যায়নি, অন্য ছবি দিন")};
+    im.src=r.result};
+  r.readAsDataURL(f);
+}
+function clearImg(){$("pi").value="";$("pv").innerHTML="<span>ছবি নেই</span>"}
 function saveProd(id){
   var d={name:$("pn").value.trim(),cat:$("pc").value,price:parseInt($("pp").value,10)||0,emoji:$("pe").value||"👕",bg:$("pb").value,image:$("pi").value.trim(),desc:$("pd").value.trim(),active:$("pa").checked};
   if(!d.name||d.price<=0){toast("নাম ও সঠিক দাম দিন");return}
-  if(d.image&&!/^https:\/\//.test(d.image)){toast("ছবির লিংক https:// দিয়ে শুরু হতে হবে");return}
+  if(d.image.length>900000){toast("ছবিটি বেশি বড়, ছোট ছবি দিন");return}
   var ref=id?db.collection("products").doc(id).update(d):db.collection("products").add(Object.assign(d,{createdAt:firebase.firestore.FieldValue.serverTimestamp()}));
   ref.then(function(){toast("সেভ হয়েছে ✓");closeM()},err);
 }
