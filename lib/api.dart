@@ -1,0 +1,86 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'firebase_config.dart';
+
+/// Firestore REST API দিয়ে পণ্য/ব্যানার/কুপন পড়া এবং অর্ডার পাঠানো।
+class Api {
+  static bool get enabled => kProjectId != 'REPLACE_ME' && kApiKey != 'REPLACE_ME';
+  static const _timeout = Duration(seconds: 15);
+
+  static String get _base =>
+      'https://firestore.googleapis.com/v1/projects/$kProjectId/databases/(default)/documents';
+
+  // ---- Firestore টাইপড ভ্যালু <-> সাধারণ ডেটা ----
+  static dynamic _decode(Map<String, dynamic> v) {
+    if (v.containsKey('stringValue')) return v['stringValue'];
+    if (v.containsKey('integerValue')) return int.parse(v['integerValue'] as String);
+    if (v.containsKey('doubleValue')) return (v['doubleValue'] as num).toDouble();
+    if (v.containsKey('booleanValue')) return v['booleanValue'];
+    if (v.containsKey('timestampValue')) return v['timestampValue'];
+    if (v.containsKey('arrayValue')) {
+      final vals = (v['arrayValue']['values'] as List?) ?? [];
+      return vals.map((e) => _decode(e as Map<String, dynamic>)).toList();
+    }
+    if (v.containsKey('mapValue')) {
+      return _fields((v['mapValue']['fields'] as Map<String, dynamic>?) ?? {});
+    }
+    return null;
+  }
+
+  static Map<String, dynamic> _fields(Map<String, dynamic> f) =>
+      f.map((k, v) => MapEntry(k, _decode(v as Map<String, dynamic>)));
+
+  static Map<String, dynamic> _encode(dynamic x) {
+    if (x is String) return {'stringValue': x};
+    if (x is int) return {'integerValue': x.toString()};
+    if (x is bool) return {'booleanValue': x};
+    if (x is DateTime) return {'timestampValue': x.toUtc().toIso8601String()};
+    if (x is List) return {'arrayValue': {'values': x.map(_encode).toList()}};
+    if (x is Map) return {'mapValue': {'fields': x.map((k, v) => MapEntry(k as String, _encode(v)))}};
+    return {'nullValue': null};
+  }
+
+  static Map<String, dynamic> _doc(dynamic d) {
+    final m = _fields((d['fields'] as Map<String, dynamic>?) ?? {});
+    m['id'] = (d['name'] as String).split('/').last;
+    return m;
+  }
+
+  // ---- পড়া ----
+  static Future<List<Map<String, dynamic>>> products() async {
+    final r = await http.get(Uri.parse('$_base/products?pageSize=300&key=$kApiKey')).timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('products ${r.statusCode}');
+    final docs = (jsonDecode(r.body)['documents'] as List?) ?? [];
+    final list = docs.map(_doc).toList();
+    list.sort((a, b) => ((b['createdAt'] ?? '') as String).compareTo((a['createdAt'] ?? '') as String));
+    return list;
+  }
+
+  static Future<Map<String, dynamic>?> _one(String path) async {
+    final r = await http.get(Uri.parse('$_base/$path?key=$kApiKey')).timeout(_timeout);
+    if (r.statusCode == 404) return null;
+    if (r.statusCode != 200) throw Exception('$path ${r.statusCode}');
+    return _doc(jsonDecode(r.body));
+  }
+
+  static Future<Map<String, dynamic>?> banner() => _one('settings/banner');
+
+  /// কুপনের ছাড় (শতাংশ) ফেরত দেয়; কুপন না থাকলে বা বন্ধ থাকলে null।
+  static Future<int?> couponPercent(String code) async {
+    final c = code.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    if (c.isEmpty) return null;
+    final m = await _one('coupons/$c');
+    if (m == null || m['active'] == false) return null;
+    final p = m['percent'];
+    return p is int && p > 0 ? p : null;
+  }
+
+  // ---- লেখা ----
+  static Future<void> placeOrder(Map<String, dynamic> order) async {
+    final body = jsonEncode({'fields': order.map((k, v) => MapEntry(k, _encode(v)))});
+    final r = await http
+        .post(Uri.parse('$_base/orders?key=$kApiKey'), headers: {'Content-Type': 'application/json'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('order ${r.statusCode}');
+  }
+}

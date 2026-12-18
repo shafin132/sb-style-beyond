@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 
-void main() => runApp(const SbApp());
+import 'api.dart';
+
+void main() {
+  store.load();
+  runApp(const SbApp());
+}
 
 const kInk = Color(0xFF1D1B1A);
 const kGold = Color(0xFF9A6B1A);
@@ -9,23 +14,87 @@ const kBg = Color(0xFFF4F1EE);
 const kMuted = Color(0xFF7A7470);
 
 // ---------- নমুনা ডেটা (পরে Firebase থেকে আসবে) ----------
-class Product {
-  final int id;
-  final String name, cat, emoji, desc;
-  final int price;
-  final Color bg;
-  const Product(this.id, this.name, this.cat, this.price, this.emoji, this.bg, this.desc);
+Color parseColor(dynamic h) {
+  try {
+    return Color(int.parse('FF${(h as String).replaceFirst('#', '')}', radix: 16));
+  } catch (_) {
+    return const Color(0xFFEEEEEE);
+  }
 }
 
-const products = <Product>[
-  Product(1, 'কটন পাঞ্জাবি', 'পুরুষ', 1850, '👘', Color(0xFFFDE8D7), 'আরামদায়ক খাঁটি সুতি কাপড়ের পাঞ্জাবি। ঈদ ও উৎসবের জন্য আদর্শ।'),
-  Product(2, 'ডেনিম জ্যাকেট', 'পুরুষ', 2900, '🧥', Color(0xFFDBE7F5), 'টেকসই ডেনিমের স্টাইলিশ জ্যাকেট, শীতের সকালের জন্য পারফেক্ট।'),
-  Product(3, 'জামদানি শাড়ি', 'নারী', 6500, '🥻', Color(0xFFFBDCE8), 'হাতে বোনা ঐতিহ্যবাহী জামদানি, নকশা করা পাড়সহ।'),
-  Product(4, 'কুর্তি সেট', 'নারী', 2200, '👗', Color(0xFFE6DEFA), 'হালকা কাপড়ের তিন পিসের কুর্তি সেট, প্রতিদিনের পরার জন্য।'),
-  Product(5, 'কিডস টি-শার্ট', 'শিশু', 650, '👕', Color(0xFFD9F2E3), 'নরম কটন, ত্বকের জন্য নিরাপদ। রঙিন প্রিন্টে শিশুদের প্রিয়।'),
-  Product(6, 'স্কুল ড্রেস সেট', 'শিশু', 1400, '🎽', Color(0xFFFFF1C4), 'শার্ট ও প্যান্ট সেট, মজবুত সেলাই ও ফেইড-প্রুফ রং।'),
-  Product(7, 'পোলো শার্ট', 'পুরুষ', 990, '👔', Color(0xFFE0EAEA), 'প্রিমিয়াম পিকে কটনের ক্লাসিক পোলো শার্ট।'),
-  Product(8, 'উইন্টার হুডি', 'নারী', 1750, '🧣', Color(0xFFF4D9D0), 'ভেতরে ফ্লিস, শীতে গরম ও আরামদায়ক।'),
+class Product {
+  final String id;
+  final String name, cat, emoji, desc, image;
+  final int price;
+  final Color bg;
+  const Product(this.id, this.name, this.cat, this.price, this.emoji, this.bg, this.desc, [this.image = '']);
+
+  factory Product.fromMap(Map<String, dynamic> m) => Product(
+        m['id'] as String,
+        (m['name'] ?? '') as String,
+        (m['cat'] ?? 'পুরুষ') as String,
+        ((m['price'] ?? 0) as num).toInt(),
+        (m['emoji'] ?? '👕') as String,
+        parseColor(m['bg']),
+        (m['desc'] ?? '') as String,
+        (m['image'] ?? '') as String,
+      );
+}
+
+/// পণ্যের ছবি: লিংক থাকলে ছবি, না থাকলে ইমোজি।
+Widget productPic(Product p, double emojiSize) {
+  final fallback = Text(p.emoji, style: TextStyle(fontSize: emojiSize));
+  if (p.image.isEmpty) return fallback;
+  return Image.network(
+    p.image,
+    fit: BoxFit.cover,
+    width: double.infinity,
+    height: double.infinity,
+    errorBuilder: (_, __, ___) => Center(child: fallback),
+  );
+}
+
+/// পণ্য, ব্যানার — Firebase থেকে লোড হয়। Firebase সেট না থাকলে নমুনা পণ্য দেখায়।
+class Store extends ChangeNotifier {
+  List<Product> items = sampleProducts;
+  String bannerTitle = 'শীতের সেল! ২০% ছাড়';
+  String bannerSub = 'প্রথম অর্ডারে কোড: WINTER20';
+  bool loading = false;
+  bool failed = false;
+
+  Future<void> load() async {
+    if (!Api.enabled) return;
+    loading = true;
+    failed = false;
+    notifyListeners();
+    try {
+      final list = await Api.products();
+      items = list.where((m) => m['active'] != false).map(Product.fromMap).toList();
+      final b = await Api.banner();
+      if (b != null) {
+        bannerTitle = (b['title'] ?? '') as String;
+        bannerSub = (b['subtitle'] ?? '') as String;
+      }
+    } catch (_) {
+      failed = true;
+      items = [];
+    }
+    loading = false;
+    notifyListeners();
+  }
+}
+
+final store = Store();
+
+const sampleProducts = <Product>[
+  Product('1', 'কটন পাঞ্জাবি', 'পুরুষ', 1850, '👘', Color(0xFFFDE8D7), 'আরামদায়ক খাঁটি সুতি কাপড়ের পাঞ্জাবি। ঈদ ও উৎসবের জন্য আদর্শ।'),
+  Product('2', 'ডেনিম জ্যাকেট', 'পুরুষ', 2900, '🧥', Color(0xFFDBE7F5), 'টেকসই ডেনিমের স্টাইলিশ জ্যাকেট, শীতের সকালের জন্য পারফেক্ট।'),
+  Product('3', 'জামদানি শাড়ি', 'নারী', 6500, '🥻', Color(0xFFFBDCE8), 'হাতে বোনা ঐতিহ্যবাহী জামদানি, নকশা করা পাড়সহ।'),
+  Product('4', 'কুর্তি সেট', 'নারী', 2200, '👗', Color(0xFFE6DEFA), 'হালকা কাপড়ের তিন পিসের কুর্তি সেট, প্রতিদিনের পরার জন্য।'),
+  Product('5', 'কিডস টি-শার্ট', 'শিশু', 650, '👕', Color(0xFFD9F2E3), 'নরম কটন, ত্বকের জন্য নিরাপদ। রঙিন প্রিন্টে শিশুদের প্রিয়।'),
+  Product('6', 'স্কুল ড্রেস সেট', 'শিশু', 1400, '🎽', Color(0xFFFFF1C4), 'শার্ট ও প্যান্ট সেট, মজবুত সেলাই ও ফেইড-প্রুফ রং।'),
+  Product('7', 'পোলো শার্ট', 'পুরুষ', 990, '👔', Color(0xFFE0EAEA), 'প্রিমিয়াম পিকে কটনের ক্লাসিক পোলো শার্ট।'),
+  Product('8', 'উইন্টার হুডি', 'নারী', 1750, '🧣', Color(0xFFF4D9D0), 'ভেতরে ফ্লিস, শীতে গরম ও আরামদায়ক।'),
 ];
 
 const categories = ['সব', 'পুরুষ', 'নারী', 'শিশু'];
@@ -51,11 +120,20 @@ class CartItem {
 
 class Cart extends ChangeNotifier {
   final List<CartItem> items = [];
+  String couponCode = '';
+  int couponPercent = 0;
 
   int get count => items.fold(0, (a, i) => a + i.qty);
   int get subtotal => items.fold(0, (a, i) => a + i.qty * i.product.price);
+  int get discount => subtotal * couponPercent ~/ 100;
   int get delivery => subtotal >= 3000 || items.isEmpty ? 0 : 80;
-  int get total => subtotal + delivery;
+  int get total => subtotal - discount + delivery;
+
+  void setCoupon(String code, int percent) {
+    couponCode = code;
+    couponPercent = percent;
+    notifyListeners();
+  }
 
   void add(Product p, String size, String color) {
     for (final i in items) {
@@ -77,6 +155,8 @@ class Cart extends ChangeNotifier {
 
   void clear() {
     items.clear();
+    couponCode = '';
+    couponPercent = 0;
     notifyListeners();
   }
 }
@@ -178,9 +258,14 @@ class _HomePageState extends State<HomePage> {
   String q = '';
 
   @override
-  Widget build(BuildContext context) {
-    final list = products.where((p) => (cat == 'সব' || p.cat == cat) && p.name.contains(q)).toList();
-    return CustomScrollView(slivers: [
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: store,
+        builder: (c, _) => RefreshIndicator(onRefresh: store.load, color: kGold, child: _content(c)),
+      );
+
+  Widget _content(BuildContext context) {
+    final list = store.items.where((p) => (cat == 'সব' || p.cat == cat) && p.name.contains(q)).toList();
+    return CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
       SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -217,10 +302,10 @@ class _HomePageState extends State<HomePage> {
             borderRadius: BorderRadius.circular(18),
             gradient: const LinearGradient(colors: [kInk, Color(0xFF4A3B24)]),
           ),
-          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('শীতের সেল! ২০% ছাড়', style: TextStyle(color: kLogoGold, fontSize: 22, fontWeight: FontWeight.bold)),
-            SizedBox(height: 4),
-            Text('প্রথম অর্ডারে কোড: WINTER20', style: TextStyle(color: Colors.white)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(store.bannerTitle, style: const TextStyle(color: kLogoGold, fontSize: 22, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            Text(store.bannerSub, style: const TextStyle(color: Colors.white)),
           ]),
         ),
       ),
@@ -248,10 +333,18 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
       if (list.isEmpty)
-        const SliverToBoxAdapter(
+        SliverToBoxAdapter(
           child: Padding(
-            padding: EdgeInsets.all(40),
-            child: Center(child: Text('কোনো পণ্য পাওয়া যায়নি 😕', style: TextStyle(color: kMuted))),
+            padding: const EdgeInsets.all(40),
+            child: Center(
+              child: store.loading
+                  ? const CircularProgressIndicator(color: kGold)
+                  : Text(
+                      store.failed ? 'ইন্টারনেট সমস্যা 😕\nনিচে টেনে আবার চেষ্টা করুন' : 'কোনো পণ্য পাওয়া যায়নি 😕',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: kMuted, height: 1.6),
+                    ),
+            ),
           ),
         )
       else
@@ -286,9 +379,10 @@ class ProductCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             child: Container(
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(color: p.bg, borderRadius: const BorderRadius.vertical(top: Radius.circular(16))),
               alignment: Alignment.center,
-              child: Text(p.emoji, style: const TextStyle(fontSize: 56)),
+              child: productPic(p, 56),
             ),
           ),
           Padding(
@@ -325,9 +419,10 @@ class _ProductPageState extends State<ProductPage> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Container(
           height: 260,
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(22)),
           alignment: Alignment.center,
-          child: Text(p.emoji, style: const TextStyle(fontSize: 110)),
+          child: productPic(p, 110),
         ),
         const SizedBox(height: 16),
         Text(p.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
@@ -406,9 +501,77 @@ class OrderSummary extends StatelessWidget {
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
       child: Column(children: [
         line('সাবটোটাল', money(cart.subtotal)),
+        if (cart.discount > 0) line('কুপন ছাড় (${cart.couponCode})', '− ${money(cart.discount)}'),
         line('ডেলিভারি চার্জ', cart.delivery == 0 ? 'ফ্রি' : money(cart.delivery)),
         const Divider(),
         line('মোট', money(cart.total), bold: true),
+      ]),
+    );
+  }
+}
+
+class CouponBox extends StatefulWidget {
+  const CouponBox({super.key});
+  @override
+  State<CouponBox> createState() => _CouponBoxState();
+}
+
+class _CouponBoxState extends State<CouponBox> {
+  final ctrl = TextEditingController();
+  bool busy = false;
+
+  void msg(String t) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(t)));
+
+  Future<void> apply() async {
+    final code = ctrl.text.trim().toUpperCase();
+    if (code.isEmpty) return;
+    if (!Api.enabled) {
+      msg('কুপন এখন চালু নেই');
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      final p = await Api.couponPercent(code);
+      if (!mounted) return;
+      if (p == null) {
+        msg('কুপনটি সঠিক নয়');
+      } else {
+        cart.setCoupon(code, p);
+        msg('কুপন প্রয়োগ হয়েছে: ${bn(p)}% ছাড় ✓');
+      }
+    } catch (_) {
+      if (mounted) msg('ইন্টারনেট সমস্যা, আবার চেষ্টা করুন');
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(children: [
+        Expanded(
+          child: TextField(
+            controller: ctrl,
+            textCapitalization: TextCapitalization.characters,
+            decoration: InputDecoration(
+              hintText: 'কুপন কোড',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(90, 52)),
+          onPressed: busy ? null : apply,
+          child: busy
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : const Text('প্রয়োগ'),
+        ),
       ]),
     );
   }
@@ -449,9 +612,10 @@ class CartPage extends StatelessWidget {
                 Container(
                   width: 64,
                   height: 64,
+                  clipBehavior: Clip.antiAlias,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(color: i.product.bg, borderRadius: BorderRadius.circular(12)),
-                  child: Text(i.product.emoji, style: const TextStyle(fontSize: 32)),
+                  child: productPic(i.product, 32),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -468,6 +632,7 @@ class CartPage extends StatelessWidget {
                 ]),
               ]),
             ),
+          const CouponBox(),
           const OrderSummary(),
         ]),
       ),
@@ -491,7 +656,53 @@ class CheckoutPage extends StatefulWidget {
 
 class _CheckoutPageState extends State<CheckoutPage> {
   final form = GlobalKey<FormState>();
+  final nameC = TextEditingController();
+  final phoneC = TextEditingController();
+  final addrC = TextEditingController();
   String pay = 'bKash';
+  bool sending = false;
+
+  Future<void> submit() async {
+    if (!form.currentState!.validate()) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    if (Api.enabled) {
+      setState(() => sending = true);
+      try {
+        await Api.placeOrder({
+          'customer': {'name': nameC.text.trim(), 'phone': phoneC.text.trim(), 'address': addrC.text.trim()},
+          'items': [
+            for (final i in cart.items)
+              {
+                'productId': i.product.id,
+                'name': i.product.name,
+                'size': i.size,
+                'color': i.color,
+                'qty': i.qty,
+                'price': i.product.price,
+              }
+          ],
+          'subtotal': cart.subtotal,
+          'discount': cart.discount,
+          'delivery': cart.delivery,
+          'total': cart.total,
+          'coupon': cart.couponCode,
+          'payment': pay,
+          'status': 'নতুন',
+          'createdAt': DateTime.now(),
+        });
+      } catch (_) {
+        if (mounted) setState(() => sending = false);
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('অর্ডার পাঠানো যায়নি, ইন্টারনেট দেখে আবার চেষ্টা করুন')));
+        return;
+      }
+    }
+    cart.clear();
+    tab.value = 0;
+    nav.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const DonePage()), (r) => false);
+  }
 
   InputDecoration deco(String hint) => InputDecoration(
         hintText: hint,
@@ -507,15 +718,16 @@ class _CheckoutPageState extends State<CheckoutPage> {
       body: Form(
         key: form,
         child: ListView(padding: const EdgeInsets.all(16), children: [
-          TextFormField(decoration: deco('আপনার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? 'নাম দিন' : null),
+          TextFormField(controller: nameC, decoration: deco('আপনার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? 'নাম দিন' : null),
           const SizedBox(height: 10),
           TextFormField(
+            controller: phoneC,
             decoration: deco('মোবাইল নম্বর (01XXXXXXXXX)'),
             keyboardType: TextInputType.phone,
             validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
           ),
           const SizedBox(height: 10),
-          TextFormField(decoration: deco('পূর্ণ ঠিকানা'), validator: (v) => (v ?? '').trim().isEmpty ? 'ঠিকানা দিন' : null),
+          TextFormField(controller: addrC, decoration: deco('পূর্ণ ঠিকানা'), validator: (v) => (v ?? '').trim().isEmpty ? 'ঠিকানা দিন' : null),
           const SizedBox(height: 20),
           const Text('পেমেন্ট পদ্ধতি', style: TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
@@ -527,13 +739,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
           const OrderSummary(),
           const SizedBox(height: 20),
           FilledButton(
-            onPressed: () {
-              if (!form.currentState!.validate()) return;
-              cart.clear();
-              tab.value = 0;
-              Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const DonePage()), (r) => false);
-            },
-            child: const Text('অর্ডার নিশ্চিত করুন'),
+            onPressed: sending ? null : submit,
+            child: sending
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                : const Text('অর্ডার নিশ্চিত করুন'),
           ),
         ]),
       ),
@@ -554,8 +763,12 @@ class DonePage extends StatelessWidget {
             const SizedBox(height: 12),
             const Text('অর্ডার সফল হয়েছে!', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            const Text('ধন্যবাদ! আপনার অর্ডারটি শীঘ্রই পাঠানো হবে।\n(এটি ডেমো, আসল অর্ডার হয়নি)',
-                textAlign: TextAlign.center, style: TextStyle(color: kMuted, height: 1.6)),
+            Text(
+                Api.enabled
+                    ? 'ধন্যবাদ! আপনার অর্ডারটি পেয়েছি, শীঘ্রই যোগাযোগ করা হবে।'
+                    : 'ধন্যবাদ! আপনার অর্ডারটি শীঘ্রই পাঠানো হবে।\n(এটি ডেমো, আসল অর্ডার হয়নি)',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: kMuted, height: 1.6)),
             const SizedBox(height: 24),
             FilledButton(
               onPressed: () => Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const Shell()), (r) => false),

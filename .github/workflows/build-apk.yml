@@ -28,6 +28,10 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --org com.sbstyle --project-name sb_style_beyond .
 
+      # অ্যাপ ইন্টারনেট ব্যবহার করতে পারার অনুমতি
+      - name: Add INTERNET permission
+        run: sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
+
       - run: flutter pub get
 
       - name: Build release APK
