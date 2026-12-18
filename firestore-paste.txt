@@ -1,0 +1,34 @@
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'mdshafiulislamshafin2@gmail.com';
+    }
+
+    // পণ্য, ব্যানার: সবাই পড়তে পারবে, শুধু অ্যাডমিন বদলাতে পারবে
+    match /products/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /settings/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // কুপন: কোড জানা থাকলে যাচাই করা যাবে, কিন্তু তালিকা দেখা যাবে না
+    match /coupons/{id} {
+      allow get: if true;
+      allow list, write: if isAdmin();
+    }
+
+    // অর্ডার: যে কেউ নতুন অর্ডার পাঠাতে পারবে, শুধু অ্যাডমিন দেখতে ও বদলাতে পারবে
+    match /orders/{id} {
+      allow create: if request.resource.data.keys().hasOnly(
+            ['customer','items','subtotal','discount','delivery','total','coupon','payment','status','createdAt'])
+        && request.resource.data.status == 'নতুন'
+        && request.resource.data.total is int
+        && request.resource.data.total > 0
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.items.size() <= 50
+        && request.resource.data.customer is map;
+      allow read, update, delete: if isAdmin();
+    }
