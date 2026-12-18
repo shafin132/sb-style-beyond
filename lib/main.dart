@@ -44,14 +44,14 @@ class Product {
 }
 
 /// পণ্যের ছবি: লিংক থাকলে ছবি, না থাকলে ইমোজি।
-Widget productPic(Product p, double emojiSize) {
+Widget productPic(Product p, double emojiSize, {BoxFit fit = BoxFit.cover}) {
   final fallback = Text(p.emoji, style: TextStyle(fontSize: emojiSize));
   if (p.image.isEmpty) return fallback;
   if (p.image.startsWith('data:')) {
     try {
       return Image.memory(
         base64Decode(p.image.substring(p.image.indexOf(',') + 1)),
-        fit: BoxFit.cover,
+        fit: fit,
         width: double.infinity,
         height: double.infinity,
         gaplessPlayback: true,
@@ -63,7 +63,7 @@ Widget productPic(Product p, double emojiSize) {
   }
   return Image.network(
     p.image,
-    fit: BoxFit.cover,
+    fit: fit,
     width: double.infinity,
     height: double.infinity,
     errorBuilder: (_, __, ___) => Center(child: fallback),
@@ -438,7 +438,7 @@ class _ProductPageState extends State<ProductPage> {
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(22)),
           alignment: Alignment.center,
-          child: productPic(p, 110),
+          child: productPic(p, 110, fit: BoxFit.contain),
         ),
         const SizedBox(height: 16),
         Text(p.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
