@@ -37,6 +37,25 @@ jobs:
       - name: Build web
         run: flutter build web --release --base-href /sb-style-beyond/
 
+      # গুগল সার্চের জন্য নাম, বিবরণ, sitemap
+      - name: SEO
+        run: |
+          python3 - <<'PY'
+          import re
+          p='build/web/index.html'
+          s=open(p,encoding='utf-8').read()
+          s=re.sub(r'<title>.*?</title>','<title>SB Style Beyond | অনলাইনে পোশাক কিনুন</title>',s)
+          s=re.sub(r'<meta name="description"[^>]*>','',s)
+          meta=('<meta name="description" content="SB Style Beyond — পুরুষ, নারী ও শিশুদের স্টাইলিশ পোশাক। ঘরে বসে অর্ডার করুন, ক্যাশ অন ডেলিভারি।">'
+                '<meta property="og:title" content="SB Style Beyond">'
+                '<meta property="og:description" content="অনলাইনে পোশাক কিনুন — SB Style Beyond">'
+                '<link rel="canonical" href="https://shafin132.github.io/sb-style-beyond/">')
+          s=s.replace('</head>',meta+'</head>',1)
+          open(p,'w',encoding='utf-8').write(s)
+          PY
+          printf 'User-agent: *\nAllow: /\nDisallow: /sb-style-beyond/admin/\nSitemap: https://shafin132.github.io/sb-style-beyond/sitemap.xml\n' > build/web/robots.txt
+          printf '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://shafin132.github.io/sb-style-beyond/</loc></url></urlset>\n' > build/web/sitemap.xml
+
       # অ্যাডমিন প্যানেল /admin/ ঠিকানায় থাকবে
       - name: Add admin panel
         run: |
