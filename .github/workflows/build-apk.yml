@@ -32,9 +32,42 @@ jobs:
       - name: Add INTERNET permission
         run: sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
 
+      # স্থায়ী সই: GitHub Secrets-এ KS_BASE64 ও KS_PASSWORD থাকলে সেটা দিয়ে সই করা হয়
+      - name: Setup permanent signing key
+        env:
+          KS_BASE64: ${{ secrets.KS_BASE64 }}
+          KS_PASSWORD: ${{ secrets.KS_PASSWORD }}
+        run: |
+          if [ -n "$KS_BASE64" ] && [ -n "$KS_PASSWORD" ]; then
+            echo "$KS_BASE64" | base64 -d > "$HOME/sb.jks"
+            mkdir -p "$HOME/.gradle/init.d"
+            cat > "$HOME/.gradle/init.d/sign.gradle" <<'EOT'
+          allprojects {
+            afterEvaluate { p ->
+              if (p.plugins.hasPlugin('com.android.application')) {
+                p.android.signingConfigs {
+                  sbRelease {
+                    storeFile new File(System.getenv('HOME'), 'sb.jks')
+                    storePassword System.getenv('KS_PASSWORD')
+                    keyAlias 'sbkey'
+                    keyPassword System.getenv('KS_PASSWORD')
+                  }
+                }
+                p.android.buildTypes.release.signingConfig = p.android.signingConfigs.sbRelease
+              }
+            }
+          }
+          EOT
+            echo "Using permanent key"
+          else
+            echo "No permanent key set; using default"
+          fi
+
       - run: flutter pub get
 
       - name: Build release APK
+        env:
+          KS_PASSWORD: ${{ secrets.KS_PASSWORD }}
         run: flutter build apk --release --dart-define=BUILD_NUMBER=${{ github.run_number }}
 
       - name: Publish APK to Releases
