@@ -104,11 +104,24 @@ function login(){
 function logout(){auth.signOut()}
 function listen(){
   unsubs.push(db.collection("products").orderBy("createdAt","desc").onSnapshot(function(s){S.products=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});render()},err));
-  unsubs.push(db.collection("orders").orderBy("createdAt","desc").onSnapshot(function(s){S.orders=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});render()},err));
+  unsubs.push(db.collection("orders").orderBy("createdAt","desc").onSnapshot(function(s){
+    if(S.ordersReady){s.docChanges().forEach(function(c){if(c.type==="added"&&!c.doc.metadata.hasPendingWrites)newOrderAlert(c.doc.data())})}
+    S.ordersReady=true;S.orders=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});render()},err));
   unsubs.push(db.collection("coupons").onSnapshot(function(s){S.coupons=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});render()},err));
+  unsubs.push(db.collection("settings").doc("delivery").onSnapshot(function(d){S.delivery=d.exists?d.data():{};render()},err));
   unsubs.push(db.collection("settings").doc("payment").onSnapshot(function(d){S.payment=d.exists?d.data():{};render()},err));
   unsubs.push(db.collection("settings").doc("banner").onSnapshot(function(d){S.banner=d.exists?d.data():{};render()},err));
 }
+var baseTitle=document.title,unseen=0;
+function beep(){try{var C=window.AudioContext||window.webkitAudioContext,a=new C(),o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.frequency.value=880;g.gain.value=0.25;o.start();setTimeout(function(){o.frequency.value=660},180);setTimeout(function(){o.stop();a.close()},420)}catch(e){}}
+function newOrderAlert(o){
+  var c=o.customer||{};unseen++;document.title="("+unseen+") নতুন অর্ডার! "+baseTitle;
+  toast("🛎️ নতুন অর্ডার: "+(c.name||"")+" — "+money(o.total||0));beep();
+  try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}
+  try{if(window.Notification&&Notification.permission==="granted")new Notification("নতুন অর্ডার",{body:(c.name||"")+" — "+money(o.total||0)})}catch(e){}
+}
+document.addEventListener("visibilitychange",function(){if(!document.hidden){unseen=0;document.title=baseTitle}});
+function askNotify(){if(!window.Notification){toast("এই ব্রাউজারে সমর্থন নেই");return}Notification.requestPermission().then(function(r){toast(r==="granted"?"নোটিফিকেশন চালু ✓":"অনুমতি দেওয়া হয়নি")});beep()}
 function err(e){toast("সমস্যা: "+(e&&e.code||"ডেটা পড়া যায়নি"))}
 function setTab(t){S.tab=t;render();window.scrollTo(0,0)}
 
@@ -133,7 +146,7 @@ function dash(){
   var td=ok.filter(function(o){return ts(o).toDateString()===today});
   var cnt={};ok.forEach(function(o){(o.items||[]).forEach(function(i){cnt[i.name]=(cnt[i.name]||0)+(i.qty||0)})});
   var top=Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a]}).slice(0,5);
-  return '<div class="grid"><div class="stat"><small>আজকের বিক্রি</small><b>'+money(sum(td))+'</b></div><div class="stat"><small>আজকের অর্ডার</small><b>'+bn(td.length)+'</b></div><div class="stat"><small>মোট বিক্রি</small><b>'+money(sum(ok))+'</b></div><div class="stat"><small>নতুন অর্ডার</small><b>'+bn(S.orders.filter(function(o){return o.status==="নতুন"}).length)+'</b></div></div>'
+  return '<button class="btn sec" style="width:100%;margin-bottom:12px" onclick="askNotify()">🔔 নতুন অর্ডারের সতর্কতা চালু করুন (শব্দ ও কম্পন)</button><div class="grid"><div class="stat"><small>আজকের বিক্রি</small><b>'+money(sum(td))+'</b></div><div class="stat"><small>আজকের অর্ডার</small><b>'+bn(td.length)+'</b></div><div class="stat"><small>মোট বিক্রি</small><b>'+money(sum(ok))+'</b></div><div class="stat"><small>নতুন অর্ডার</small><b>'+bn(S.orders.filter(function(o){return o.status==="নতুন"}).length)+'</b></div></div>'
   +'<div class="card" style="margin-top:12px"><b>জনপ্রিয় পণ্য</b>'+(top.length?top.map(function(n){return '<div class="pr"><div class="i">'+esc(n)+'</div><b>'+bn(cnt[n])+' পিস</b></div>'}).join(""):'<p class="mut" style="margin-top:8px">এখনও কোনো বিক্রি নেই</p>')+'</div>'
   +'<div class="card"><b>পণ্য: '+bn(S.products.length)+' টি</b> · <span class="mut">মোট অর্ডার '+bn(S.orders.length)+'</span></div>';
 }
@@ -146,7 +159,7 @@ function orders(){
   +(list.length?list.map(function(o){
     var c=o.customer||{};
     return '<div class="card"><div class="row"><b>'+esc(c.name)+'</b><span style="text-align:right"><span class="badge s-'+esc(o.status)+'">'+esc(o.status)+'</span></span></div>'
-    +'<div class="mut">'+fmt(ts(o))+' · '+esc(o.payment)+(o.trxId?(o.paid?' · ✅ পেমেন্ট যাচাই':' · ⏳ যাচাই বাকি'):'')+'</div>'
+    +'<div class="mut">'+fmt(ts(o))+((o.customer||{}).area?' · '+esc(o.customer.area):'')+' · '+esc(o.payment)+(o.trxId?(o.paid?' · ✅ পেমেন্ট যাচাই':' · ⏳ যাচাই বাকি'):'')+'</div>'
     +'<div style="margin:8px 0;font-size:14px">'+(o.items||[]).map(function(i){return esc(i.name)+' ('+esc(i.size)+', '+esc(i.color)+') × '+bn(i.qty)}).join("<br>")+'</div>'
     +'<div class="row"><b style="color:var(--acc)">'+money(o.total||0)+'</b><button class="btn sec sm" onclick="openOrder(\''+o.id+'\')">বিস্তারিত</button></div></div>'
   }).join(""):'<div class="card mut" style="text-align:center">কোনো অর্ডার নেই</div>');
@@ -249,12 +262,14 @@ function seed(){
 // ---------- কুপন ও ব্যানার ----------
 function promo(){
   var b=S.banner||{};
-  var py=S.payment||{};
-  return '<div class="card"><b>পেমেন্ট নম্বর (ক্রেতা এখানে টাকা পাঠাবে)</b><label>বিকাশ নম্বর</label><input id="pbk" inputmode="numeric" value="'+esc(py.bkash||"")+'" placeholder="01XXXXXXXXX"><label>নগদ নম্বর</label><input id="png" inputmode="numeric" value="'+esc(py.nagad||"")+'" placeholder="01XXXXXXXXX"><button class="btn" style="margin-top:12px" onclick="savePay()">নম্বর সেভ</button></div>'
+  var py=S.payment||{},dv=S.delivery||{};
+  return '<div class="card"><b>ডেলিভারি চার্জ</b><label>ঢাকার ভেতরে (৳)</label><input id="dd" type="number" inputmode="numeric" value="'+esc(dv.dhaka!==undefined?dv.dhaka:80)+'"><label>ঢাকার বাইরে (৳)</label><input id="do" type="number" inputmode="numeric" value="'+esc(dv.outside!==undefined?dv.outside:80)+'"><label>এত টাকার বেশি কিনলে ফ্রি (০ দিলে ফ্রি নেই)</label><input id="df" type="number" inputmode="numeric" value="'+esc(dv.freeAbove!==undefined?dv.freeAbove:3000)+'"><button class="btn" style="margin-top:12px" onclick="saveDel()">চার্জ সেভ</button></div>'
+  +'<div class="card"><b>পেমেন্ট নম্বর (ক্রেতা এখানে টাকা পাঠাবে)</b><label>বিকাশ নম্বর</label><input id="pbk" inputmode="numeric" value="'+esc(py.bkash||"")+'" placeholder="01XXXXXXXXX"><label>নগদ নম্বর</label><input id="png" inputmode="numeric" value="'+esc(py.nagad||"")+'" placeholder="01XXXXXXXXX"><button class="btn" style="margin-top:12px" onclick="savePay()">নম্বর সেভ</button></div>'
   +'<div class="card"><b>হোম ব্যানার</b><label>শিরোনাম</label><input id="bt" value="'+esc(b.title||"")+'" placeholder="শীতের সেল! ২০% ছাড়"><label>উপশিরোনাম</label><input id="bs" value="'+esc(b.subtitle||"")+'" placeholder="প্রথম অর্ডারে কোড: WINTER20"><button class="btn" style="margin-top:12px" onclick="saveBanner()">ব্যানার সেভ</button></div>'
   +'<div class="card"><b>কুপন</b>'+(S.coupons.length?S.coupons.map(function(c){return '<div class="pr"><div class="i"><b>'+esc(c.code)+'</b><small>'+bn(c.percent)+'% ছাড় · '+(c.active===false?"বন্ধ":"চালু")+'</small></div><button class="btn sec sm" onclick="togCoupon(\''+c.id+'\','+(c.active===false)+')">'+(c.active===false?"চালু করুন":"বন্ধ করুন")+'</button><button class="btn red sm" onclick="delCoupon(\''+c.id+'\')">মুছুন</button></div>'}).join(""):'<p class="mut" style="margin-top:6px">কোনো কুপন নেই</p>')
   +'<div class="row" style="margin-top:12px"><input id="cc" placeholder="কোড (যেমন WINTER20)"><input id="cp" type="number" inputmode="numeric" placeholder="ছাড় %"></div><button class="btn" style="margin-top:10px" onclick="addCoupon()">কুপন যোগ করুন</button></div>';
 }
+function saveDel(){var v=function(i){var n=parseInt($(i).value,10);return isNaN(n)||n<0?0:n};db.collection("settings").doc("delivery").set({dhaka:v("dd"),outside:v("do"),freeAbove:v("df")}).then(function(){toast("চার্জ সেভ হয়েছে ✓")},err)}
 function savePay(){db.collection("settings").doc("payment").set({bkash:$("pbk").value.trim(),nagad:$("png").value.trim()}).then(function(){toast("নম্বর সেভ হয়েছে ✓")},err)}
 function saveBanner(){db.collection("settings").doc("banner").set({title:$("bt").value.trim(),subtitle:$("bs").value.trim()}).then(function(){toast("ব্যানার সেভ হয়েছে ✓")},err)}
 function addCoupon(){

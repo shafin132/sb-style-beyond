@@ -92,6 +92,7 @@ class Store extends ChangeNotifier {
   String bannerSub = 'প্রথম অর্ডারে কোড: WINTER20';
   bool loading = false;
   bool failed = false;
+  int feeDhaka = 80, feeOutside = 80, freeAbove = 3000;
 
   Future<void> load() async {
     if (!Api.enabled) return;
@@ -101,6 +102,14 @@ class Store extends ChangeNotifier {
     try {
       final list = await Api.products();
       items = list.where((m) => m['active'] != false).map(Product.fromMap).toList();
+      try {
+        final d = await Api.delivery();
+        if (d != null) {
+          feeDhaka = ((d['dhaka'] ?? feeDhaka) as num).toInt();
+          feeOutside = ((d['outside'] ?? feeOutside) as num).toInt();
+          freeAbove = ((d['freeAbove'] ?? freeAbove) as num).toInt();
+        }
+      } catch (_) {}
       final b = await Api.banner();
       if (b != null) {
         bannerTitle = (b['title'] ?? '') as String;
@@ -158,7 +167,18 @@ class Cart extends ChangeNotifier {
   int get count => items.fold(0, (a, i) => a + i.qty);
   int get subtotal => items.fold(0, (a, i) => a + i.qty * i.product.price);
   int get discount => subtotal * couponPercent ~/ 100;
-  int get delivery => subtotal >= 3000 || items.isEmpty ? 0 : 80;
+  bool dhaka = true;
+  int get delivery {
+    if (items.isEmpty) return 0;
+    if (store.freeAbove > 0 && subtotal >= store.freeAbove) return 0;
+    return dhaka ? store.feeDhaka : store.feeOutside;
+  }
+
+  void setDhaka(bool v) {
+    dhaka = v;
+    notifyListeners();
+  }
+
   int get total => subtotal - discount + delivery;
 
   void setCoupon(String code, int percent) {
@@ -584,7 +604,9 @@ class OrderSummary extends StatelessWidget {
       );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: cart, builder: (context, _) => body());
+
+  Widget body() {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
@@ -778,7 +800,12 @@ class _CheckoutPageState extends State<CheckoutPage> {
       try {
         final token = auth.loggedIn ? await auth.token() : null;
         final order = <String, dynamic>{
-          'customer': {'name': nameC.text.trim(), 'phone': phoneC.text.trim(), 'address': addrC.text.trim()},
+          'customer': {
+            'name': nameC.text.trim(),
+            'phone': phoneC.text.trim(),
+            'address': addrC.text.trim(),
+            'area': cart.dhaka ? 'ঢাকার ভেতরে' : 'ঢাকার বাইরে',
+          },
           'items': [
             for (final i in cart.items)
               {
@@ -848,6 +875,26 @@ class _CheckoutPageState extends State<CheckoutPage> {
           ),
           const SizedBox(height: 10),
           TextFormField(controller: addrC, decoration: deco('পূর্ণ ঠিকানা'), validator: (v) => (v ?? '').trim().isEmpty ? 'ঠিকানা দিন' : null),
+          const SizedBox(height: 20),
+          const Text('ডেলিভারি এলাকা', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            ChoiceChip(
+              label: Text('ঢাকার ভেতরে (${money(store.feeDhaka)})'),
+              selected: cart.dhaka,
+              onSelected: (_) => setState(() => cart.setDhaka(true)),
+            ),
+            ChoiceChip(
+              label: Text('ঢাকার বাইরে (${money(store.feeOutside)})'),
+              selected: !cart.dhaka,
+              onSelected: (_) => setState(() => cart.setDhaka(false)),
+            ),
+          ]),
+          if (store.freeAbove > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('${money(store.freeAbove)} বা বেশি কিনলে ডেলিভারি ফ্রি', style: const TextStyle(color: kMuted, fontSize: 13)),
+            ),
           const SizedBox(height: 20),
           const Text('পেমেন্ট পদ্ধতি', style: TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
