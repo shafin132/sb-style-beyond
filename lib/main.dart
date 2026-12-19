@@ -1063,7 +1063,7 @@ class ProfilePage extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(auth.loggedIn ? (auth.name.isEmpty ? 'আমার অ্যাকাউন্ট' : auth.name) : 'অতিথি ব্যবহারকারী',
                     style: const TextStyle(fontWeight: FontWeight.bold)),
-                Text(auth.loggedIn ? auth.email : 'লগইন করলে নিজের অর্ডার দেখতে পারবেন',
+                Text(auth.loggedIn ? auth.contact : 'লগইন করলে নিজের অর্ডার দেখতে পারবেন',
                     style: const TextStyle(color: kMuted, fontSize: 12)),
               ]),
             ),
@@ -1123,8 +1123,10 @@ class _AuthPageState extends State<AuthPage> {
   final nameC = TextEditingController();
   final phoneC = TextEditingController();
   final emailC = TextEditingController();
+  final idC = TextEditingController();
   final passC = TextEditingController();
   bool signup = false;
+  bool byPhone = true;
   bool busy = false;
   String error = '';
 
@@ -1144,9 +1146,9 @@ class _AuthPageState extends State<AuthPage> {
     });
     try {
       if (signup) {
-        await auth.register(nameC.text, phoneC.text, emailC.text, passC.text);
+        await auth.register(nameC.text, phoneC.text, byPhone ? '' : emailC.text, passC.text);
       } else {
-        await auth.login(emailC.text, passC.text);
+        await auth.login(idC.text, passC.text);
       }
       nav.pop();
     } on AuthException catch (e) {
@@ -1157,6 +1159,64 @@ class _AuthPageState extends State<AuthPage> {
     if (mounted) setState(() => busy = false);
   }
 
+  Future<void> forgot() async {
+    final c = TextEditingController(text: idC.text);
+    final messenger = ScaffoldMessenger.of(context);
+    await showDialog<void>(
+      context: context,
+      builder: (dc) {
+        String msg = '';
+        bool loading = false;
+        return StatefulBuilder(builder: (dc, setD) {
+          return AlertDialog(
+            title: const Text('পাসওয়ার্ড ভুলে গেছেন?'),
+            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('ইমেইল বা ফোন নম্বর দিন।', style: TextStyle(color: kMuted)),
+              const SizedBox(height: 10),
+              TextField(controller: c, decoration: deco('ইমেইল বা ফোন নম্বর')),
+              if (msg.isNotEmpty)
+                Padding(padding: const EdgeInsets.only(top: 10), child: Text(msg, style: const TextStyle(height: 1.5))),
+            ]),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dc), child: const Text('বন্ধ')),
+              FilledButton(
+                onPressed: loading
+                    ? null
+                    : () async {
+                        final mail = AuthState.toEmail(c.text);
+                        if (mail == null) {
+                          setD(() => msg = 'সঠিক ইমেইল বা ফোন নম্বর দিন');
+                          return;
+                        }
+                        if (mail.endsWith(AuthState.phoneDomain)) {
+                          setD(() => msg =
+                              'ফোন নম্বরের অ্যাকাউন্টের পাসওয়ার্ড অ্যাপ থেকে রিসেট করা যায় না। প্রোফাইল → সাহায্য ও সাপোর্টে আমাদের জানান, আমরা অ্যাকাউন্ট ঠিক করে দেব।');
+                          return;
+                        }
+                        setD(() {
+                          loading = true;
+                          msg = '';
+                        });
+                        try {
+                          await auth.sendReset(mail);
+                          setD(() => msg = 'রিসেটের লিংক ইমেইলে পাঠানো হয়েছে। ইনবক্স বা স্প্যাম ফোল্ডার দেখুন।');
+                        } on AuthException catch (e) {
+                          setD(() => msg = e.message);
+                        } catch (_) {
+                          setD(() => msg = 'পাঠানো যায়নি, আবার চেষ্টা করুন');
+                        }
+                        setD(() => loading = false);
+                      },
+                child: const Text('লিংক পাঠান'),
+              ),
+            ],
+          );
+        });
+      },
+    );
+    messenger.hideCurrentSnackBar();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1165,22 +1225,35 @@ class _AuthPageState extends State<AuthPage> {
         key: form,
         child: ListView(padding: const EdgeInsets.all(16), children: [
           if (signup) ...[
+            Wrap(spacing: 8, children: [
+              ChoiceChip(label: const Text('ফোন নম্বর দিয়ে'), selected: byPhone, onSelected: (_) => setState(() => byPhone = true)),
+              ChoiceChip(label: const Text('ইমেইল দিয়ে'), selected: !byPhone, onSelected: (_) => setState(() => byPhone = false)),
+            ]),
+            const SizedBox(height: 12),
             TextFormField(controller: nameC, decoration: deco('আপনার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? 'নাম দিন' : null),
             const SizedBox(height: 10),
             TextFormField(
               controller: phoneC,
               decoration: deco('মোবাইল নম্বর (01XXXXXXXXX)'),
               keyboardType: TextInputType.phone,
-              validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+              validator: (v) => AuthState.normPhone(v ?? '') != null ? null : 'সঠিক মোবাইল নম্বর দিন',
             ),
-            const SizedBox(height: 10),
-          ],
-          TextFormField(
-            controller: emailC,
-            decoration: deco('ইমেইল'),
-            keyboardType: TextInputType.emailAddress,
-            validator: (v) => (v ?? '').contains('@') ? null : 'সঠিক ইমেইল দিন',
-          ),
+            if (!byPhone) ...[
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: emailC,
+                decoration: deco('ইমেইল'),
+                keyboardType: TextInputType.emailAddress,
+                validator: (v) => (v ?? '').contains('@') ? null : 'সঠিক ইমেইল দিন',
+              ),
+            ],
+          ] else
+            TextFormField(
+              controller: idC,
+              decoration: deco('ইমেইল বা ফোন নম্বর'),
+              keyboardType: TextInputType.emailAddress,
+              validator: (v) => AuthState.toEmail(v ?? '') != null ? null : 'সঠিক ইমেইল বা ফোন নম্বর দিন',
+            ),
           const SizedBox(height: 10),
           TextFormField(
             controller: passC,
@@ -1200,6 +1273,7 @@ class _AuthPageState extends State<AuthPage> {
                 ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
                 : Text(signup ? 'অ্যাকাউন্ট খুলুন' : 'লগইন করুন'),
           ),
+          if (!signup) TextButton(onPressed: forgot, child: const Text('পাসওয়ার্ড ভুলে গেছেন?')),
           TextButton(
             onPressed: () => setState(() {
               signup = !signup;

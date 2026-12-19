@@ -21,6 +21,26 @@ class AuthState extends ChangeNotifier {
 
   bool get loggedIn => uid.isNotEmpty;
 
+  /// ফোন নম্বর দিয়ে খোলা অ্যাকাউন্ট ভেতরে এই ধরনের ইমেইল ব্যবহার করে
+  static const phoneDomain = '@phone.sbstyle.app';
+  bool get isPhoneAccount => email.endsWith(phoneDomain);
+  String get contact => isPhoneAccount ? email.replaceAll(phoneDomain, '') : email;
+
+  /// +88017..., 017 12345678 ইত্যাদি থেকে 01XXXXXXXXX বানায়; ভুল হলে null
+  static String? normPhone(String s) {
+    var d = s.replaceAll(RegExp(r'[^0-9]'), '');
+    if (d.startsWith('880')) d = '0${d.substring(3)}';
+    return RegExp(r'^01\d{9}$').hasMatch(d) ? d : null;
+  }
+
+  /// ইমেইল বা ফোন নম্বর থেকে লগইন ইমেইল; ভুল হলে null
+  static String? toEmail(String input) {
+    final t = input.trim();
+    if (t.contains('@')) return t.length > 3 ? t : null;
+    final p = normPhone(t);
+    return p == null ? null : '$p$phoneDomain';
+  }
+
   static const _timeout = Duration(seconds: 15);
   static String get _idUrl => 'https://identitytoolkit.googleapis.com/v1/accounts';
 
@@ -87,11 +107,15 @@ class AuthState extends ChangeNotifier {
     _exp = DateTime.now().add(Duration(seconds: secs));
   }
 
+  /// emailIn ফাঁকা থাকলে ফোন নম্বর দিয়েই অ্যাকাউন্ট হয়
   Future<void> register(String nameIn, String phoneIn, String emailIn, String pass) async {
-    final j = await _call('signUp', {'email': emailIn.trim(), 'password': pass, 'returnSecureToken': true});
+    final ph = normPhone(phoneIn);
+    if (ph == null) throw AuthException('সঠিক মোবাইল নম্বর দিন');
+    final mail = emailIn.trim().isEmpty ? '$ph$phoneDomain' : emailIn.trim();
+    final j = await _call('signUp', {'email': mail, 'password': pass, 'returnSecureToken': true});
     _apply(j);
     name = nameIn.trim();
-    phone = phoneIn.trim();
+    phone = ph;
     try {
       await _call('update', {'idToken': _idToken, 'displayName': name, 'returnSecureToken': false});
     } catch (_) {}
@@ -99,14 +123,27 @@ class AuthState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> login(String emailIn, String pass) async {
-    final j = await _call('signInWithPassword', {'email': emailIn.trim(), 'password': pass, 'returnSecureToken': true});
+  Future<void> login(String idIn, String pass) async {
+    final mail = toEmail(idIn);
+    if (mail == null) throw AuthException('সঠিক ইমেইল বা ফোন নম্বর দিন');
+    final j = await _call('signInWithPassword', {'email': mail, 'password': pass, 'returnSecureToken': true});
     _apply(j);
     name = (j['displayName'] ?? '') as String;
     final sp = await SharedPreferences.getInstance();
     phone = sp.getString('sb_phone') ?? '';
+    if (isPhoneAccount) phone = contact;
     await _save();
     notifyListeners();
+  }
+
+  /// পাসওয়ার্ড রিসেটের লিংক ইমেইলে পাঠায় (শুধু আসল ইমেইলের অ্যাকাউন্টে কাজ করে)
+  Future<void> sendReset(String mail) async {
+    try {
+      await _call('sendOobCode', {'requestType': 'PASSWORD_RESET', 'email': mail.trim()});
+    } on AuthException catch (e) {
+      if (e.message == 'ইমেইল বা পাসওয়ার্ড ভুল') throw AuthException('এই ইমেইলে কোনো অ্যাকাউন্ট পাওয়া যায়নি');
+      rethrow;
+    }
   }
 
   Future<void> savePhone(String p) async {
