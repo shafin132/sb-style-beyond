@@ -3,8 +3,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'auth.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await auth.restore();
   store.load();
   runApp(const SbApp());
 }
@@ -29,7 +32,12 @@ class Product {
   final String name, cat, emoji, desc, image;
   final int price;
   final Color bg;
-  const Product(this.id, this.name, this.cat, this.price, this.emoji, this.bg, this.desc, [this.image = '']);
+  final Map<String, int> stock;
+  const Product(this.id, this.name, this.cat, this.price, this.emoji, this.bg, this.desc,
+      [this.image = '', this.stock = const {}]);
+
+  /// স্টক দেওয়া থাকলে শুধু সেই সাইজগুলো, না থাকলে সব সাইজ
+  List<String> get sizeList => stock.isEmpty ? sizes : allSizes.where(stock.containsKey).toList();
 
   factory Product.fromMap(Map<String, dynamic> m) => Product(
         m['id'] as String,
@@ -40,17 +48,24 @@ class Product {
         parseColor(m['bg']),
         (m['desc'] ?? '') as String,
         (m['image'] ?? '') as String,
+        stockOf(m['stock']),
       );
 }
 
+Map<String, int> stockOf(dynamic s) =>
+    s is Map ? {for (final e in s.entries) e.key.toString(): (e.value as num).toInt()} : <String, int>{};
+
 /// পণ্যের ছবি: লিংক থাকলে ছবি, না থাকলে ইমোজি।
-Widget productPic(Product p, double emojiSize, {BoxFit fit = BoxFit.cover}) {
-  final fallback = Text(p.emoji, style: TextStyle(fontSize: emojiSize));
-  if (p.image.isEmpty) return fallback;
-  if (p.image.startsWith('data:')) {
+Widget productPic(Product p, double emojiSize, {BoxFit fit = BoxFit.cover}) =>
+    picSrc(p.image, p.emoji, emojiSize, fit);
+
+Widget picSrc(String src, String emoji, double emojiSize, BoxFit fit) {
+  final fallback = Text(emoji, style: TextStyle(fontSize: emojiSize));
+  if (src.isEmpty) return Center(child: fallback);
+  if (src.startsWith('data:')) {
     try {
       return Image.memory(
-        base64Decode(p.image.substring(p.image.indexOf(',') + 1)),
+        base64Decode(src.substring(src.indexOf(',') + 1)),
         fit: fit,
         width: double.infinity,
         height: double.infinity,
@@ -62,7 +77,7 @@ Widget productPic(Product p, double emojiSize, {BoxFit fit = BoxFit.cover}) {
     }
   }
   return Image.network(
-    p.image,
+    src,
     fit: fit,
     width: double.infinity,
     height: double.infinity,
@@ -115,6 +130,7 @@ const sampleProducts = <Product>[
 
 const categories = ['সব', 'পুরুষ', 'নারী', 'শিশু'];
 const sizes = ['S', 'M', 'L', 'XL'];
+const allSizes = ['S', 'M', 'L', 'XL', 'XXL'];
 const colorOptions = <String, Color>{
   'কালো': Color(0xFF222222),
   'নেভি': Color(0xFF1F3A68),
@@ -163,7 +179,17 @@ class Cart extends ChangeNotifier {
     notifyListeners();
   }
 
+  int qtyOf(String id, String size) =>
+      items.where((i) => i.product.id == id && i.size == size).fold(0, (a, i) => a + i.qty);
+
   void change(CartItem item, int d) {
+    if (d > 0) {
+      final left = item.product.stock[item.size];
+      if (left != null && item.qty >= left) {
+        notifyListeners();
+        return;
+      }
+    }
     item.qty += d;
     if (item.qty < 1) items.remove(item);
     notifyListeners();
@@ -426,19 +452,60 @@ class ProductPage extends StatefulWidget {
 class _ProductPageState extends State<ProductPage> {
   String? size;
   String? color;
+  List<String> imgs = [];
+  int pageNo = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.p;
+    if (p.image.isNotEmpty) imgs = [p.image];
+    if (Api.enabled) {
+      Api.product(p.id).then((m) {
+        if (m == null || !mounted) return;
+        final l = ((m['images'] as List?) ?? []).map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+        if (l.isNotEmpty) setState(() => imgs = l);
+      }).catchError((_) {});
+    }
+  }
+
+  void toast(String t) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(t)));
 
   @override
   Widget build(BuildContext context) {
     final p = widget.p;
+    final left = size == null ? null : p.stock[size!];
     return Scaffold(
       appBar: AppBar(),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Container(
-          height: 260,
+          height: 300,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(22)),
-          alignment: Alignment.center,
-          child: productPic(p, 110, fit: BoxFit.contain),
+          child: Stack(children: [
+            PageView.builder(
+              itemCount: imgs.isEmpty ? 1 : imgs.length,
+              onPageChanged: (i) => setState(() => pageNo = i),
+              itemBuilder: (_, i) => picSrc(imgs.isEmpty ? '' : imgs[i], p.emoji, 110, BoxFit.contain),
+            ),
+            if (imgs.length > 1)
+              Positioned(
+                bottom: 10,
+                left: 0,
+                right: 0,
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  for (var i = 0; i < imgs.length; i++)
+                    Container(
+                      width: 8,
+                      height: 8,
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: i == pageNo ? kGold : Colors.black26),
+                    ),
+                ]),
+              ),
+          ]),
         ),
         const SizedBox(height: 16),
         Text(p.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
@@ -450,14 +517,19 @@ class _ProductPageState extends State<ProductPage> {
         const Text('সাইজ', style: TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         Wrap(spacing: 8, children: [
-          for (final s in sizes)
+          for (final s in p.sizeList)
             ChoiceChip(
-              label: Text(s),
+              label: Text((p.stock[s] ?? 1) <= 0 ? '$s (শেষ)' : s),
               selected: size == s,
               showCheckmark: false,
-              onSelected: (_) => setState(() => size = s),
+              onSelected: (p.stock[s] ?? 1) <= 0 ? null : (_) => setState(() => size = s),
             ),
         ]),
+        if (left != null && left > 0 && left <= 5)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('মাত্র ${bn(left)} পিস বাকি', style: const TextStyle(color: Color(0xFFB3261E), fontSize: 13)),
+          ),
         const SizedBox(height: 16),
         Text('রং${color == null ? '' : ': $color'}', style: const TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
@@ -480,16 +552,17 @@ class _ProductPageState extends State<ProductPage> {
         FilledButton(
           onPressed: () {
             if (size == null || color == null) {
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(const SnackBar(content: Text('সাইজ ও রং বেছে নিন')));
+              toast('সাইজ ও রং বেছে নিন');
+              return;
+            }
+            final cap = p.stock[size!];
+            if (cap != null && cart.qtyOf(p.id, size!) + 1 > cap) {
+              toast('এই সাইজের স্টকে আর নেই');
               return;
             }
             cart.add(p, size!, color!);
             Navigator.pop(context);
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(const SnackBar(content: Text('কার্টে যোগ হয়েছে ✓')));
+            toast('কার্টে যোগ হয়েছে ✓');
           },
           child: const Text('কার্টে যোগ করুন'),
         ),
@@ -675,8 +748,26 @@ class _CheckoutPageState extends State<CheckoutPage> {
   final nameC = TextEditingController();
   final phoneC = TextEditingController();
   final addrC = TextEditingController();
-  String pay = 'bKash';
+  final trxC = TextEditingController();
+  final payPhoneC = TextEditingController();
+  String pay = 'ক্যাশ অন ডেলিভারি';
   bool sending = false;
+  Map<String, dynamic> payInfo = {};
+
+  @override
+  void initState() {
+    super.initState();
+    nameC.text = auth.name;
+    phoneC.text = auth.phone;
+    if (Api.enabled) {
+      Api.paymentInfo().then((m) {
+        if (m != null && mounted) setState(() => payInfo = m);
+      }).catchError((_) {});
+    }
+  }
+
+  String numberOf(String m) => ((m == 'bKash' ? payInfo['bkash'] : payInfo['nagad']) ?? '').toString();
+  bool get online => pay == 'bKash' || pay == 'Nagad';
 
   Future<void> submit() async {
     if (!form.currentState!.validate()) return;
@@ -685,7 +776,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
     if (Api.enabled) {
       setState(() => sending = true);
       try {
-        await Api.placeOrder({
+        final token = auth.loggedIn ? await auth.token() : null;
+        final order = <String, dynamic>{
           'customer': {'name': nameC.text.trim(), 'phone': phoneC.text.trim(), 'address': addrC.text.trim()},
           'items': [
             for (final i in cart.items)
@@ -706,7 +798,14 @@ class _CheckoutPageState extends State<CheckoutPage> {
           'payment': pay,
           'status': 'নতুন',
           'createdAt': DateTime.now(),
-        });
+        };
+        if (online) {
+          order['trxId'] = trxC.text.trim().toUpperCase();
+          order['payPhone'] = payPhoneC.text.trim();
+        }
+        if (token != null) order['uid'] = auth.uid;
+        await Api.placeOrder(order, token: token);
+        if (auth.loggedIn) auth.savePhone(phoneC.text.trim());
       } catch (_) {
         if (mounted) setState(() => sending = false);
         messenger
@@ -729,6 +828,11 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
   @override
   Widget build(BuildContext context) {
+    final methods = <String>[
+      'ক্যাশ অন ডেলিভারি',
+      if (numberOf('bKash').isNotEmpty) 'bKash',
+      if (numberOf('Nagad').isNotEmpty) 'Nagad',
+    ];
     return Scaffold(
       appBar: AppBar(title: const Text('ডেলিভারির তথ্য')),
       body: Form(
@@ -748,9 +852,36 @@ class _CheckoutPageState extends State<CheckoutPage> {
           const Text('পেমেন্ট পদ্ধতি', style: TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
-            for (final m in ['bKash', 'Nagad', 'ক্যাশ অন ডেলিভারি'])
+            for (final m in methods)
               ChoiceChip(label: Text(m), selected: pay == m, onSelected: (_) => setState(() => pay = m)),
           ]),
+          if (online) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: const Color(0xFFFBF5E9), borderRadius: BorderRadius.circular(14)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('$pay নম্বর: ${numberOf(pay)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                const SizedBox(height: 6),
+                Text('এই নম্বরে ${money(cart.total)} "সেন্ড মানি" করুন। তারপর নিচে ট্রানজেকশন আইডি (TrxID) ও যে নম্বর থেকে পাঠিয়েছেন তা লিখুন।',
+                    style: const TextStyle(color: kMuted, height: 1.5)),
+              ]),
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: trxC,
+              decoration: deco('TrxID (যেমন: 9K7A1B2C3D)'),
+              textCapitalization: TextCapitalization.characters,
+              validator: (v) => RegExp(r'^[A-Za-z0-9]{6,20}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক TrxID দিন',
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: payPhoneC,
+              decoration: deco('যে নম্বর থেকে টাকা পাঠিয়েছেন'),
+              keyboardType: TextInputType.phone,
+              validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+            ),
+          ],
           const SizedBox(height: 20),
           const OrderSummary(),
           const SizedBox(height: 20),
@@ -803,39 +934,234 @@ class ProfilePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const items = ['📦 আমার অর্ডার', '❤️ পছন্দের তালিকা', '📍 ঠিকানা', '🔔 নোটিফিকেশন', '💬 সাহায্য ও সাপোর্ট'];
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      const Text('প্রোফাইল', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-      const SizedBox(height: 12),
-      Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
-        child: const Row(children: [
-          CircleAvatar(radius: 28, backgroundColor: Color(0xFFFBDCE8), child: Text('🙂', style: TextStyle(fontSize: 28))),
-          SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('অতিথি ব্যবহারকারী', style: TextStyle(fontWeight: FontWeight.bold)),
-              Text('লগইন করুন বা নতুন অ্যাকাউন্ট খুলুন', style: TextStyle(color: kMuted, fontSize: 12)),
-            ]),
+    const soon = ['❤️ পছন্দের তালিকা', '📍 ঠিকানা', '🔔 নোটিফিকেশন', '💬 সাহায্য ও সাপোর্ট'];
+    void toast(String t) => ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(t)));
+    return ListenableBuilder(
+      listenable: auth,
+      builder: (context, _) => ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('প্রোফাইল', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+          child: Row(children: [
+            const CircleAvatar(radius: 28, backgroundColor: Color(0xFFFBDCE8), child: Text('🙂', style: TextStyle(fontSize: 28))),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(auth.loggedIn ? (auth.name.isEmpty ? 'আমার অ্যাকাউন্ট' : auth.name) : 'অতিথি ব্যবহারকারী',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                Text(auth.loggedIn ? auth.email : 'লগইন করলে নিজের অর্ডার দেখতে পারবেন',
+                    style: const TextStyle(color: kMuted, fontSize: 12)),
+              ]),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 10),
+        if (!auth.loggedIn)
+          FilledButton(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AuthPage())),
+            child: const Text('লগইন / নতুন অ্যাকাউন্ট'),
+          ),
+        if (auth.loggedIn)
+          Card(
+            color: Colors.white,
+            elevation: 0,
+            margin: const EdgeInsets.only(bottom: 10),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            child: ListTile(
+              title: const Text('📦 আমার অর্ডার'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyOrdersPage())),
+            ),
+          ),
+        for (final t in soon)
+          Card(
+            color: Colors.white,
+            elevation: 0,
+            margin: const EdgeInsets.only(bottom: 10),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            child: ListTile(title: Text(t), trailing: const Icon(Icons.chevron_right), onTap: () => toast('শীঘ্রই আসছে')),
+          ),
+        if (auth.loggedIn)
+          OutlinedButton(onPressed: () => auth.logout(), child: const Text('লগআউট')),
+      ]),
+    );
+  }
+}
+
+class AuthPage extends StatefulWidget {
+  const AuthPage({super.key});
+  @override
+  State<AuthPage> createState() => _AuthPageState();
+}
+
+class _AuthPageState extends State<AuthPage> {
+  final form = GlobalKey<FormState>();
+  final nameC = TextEditingController();
+  final phoneC = TextEditingController();
+  final emailC = TextEditingController();
+  final passC = TextEditingController();
+  bool signup = false;
+  bool busy = false;
+  String error = '';
+
+  InputDecoration deco(String hint) => InputDecoration(
+        hintText: hint,
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+      );
+
+  Future<void> submit() async {
+    if (!form.currentState!.validate()) return;
+    final nav = Navigator.of(context);
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      if (signup) {
+        await auth.register(nameC.text, phoneC.text, emailC.text, passC.text);
+      } else {
+        await auth.login(emailC.text, passC.text);
+      }
+      nav.pop();
+    } on AuthException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => error = 'কিছু একটা সমস্যা হয়েছে, আবার চেষ্টা করুন');
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(signup ? 'নতুন অ্যাকাউন্ট' : 'লগইন')),
+      body: Form(
+        key: form,
+        child: ListView(padding: const EdgeInsets.all(16), children: [
+          if (signup) ...[
+            TextFormField(controller: nameC, decoration: deco('আপনার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? 'নাম দিন' : null),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: phoneC,
+              decoration: deco('মোবাইল নম্বর (01XXXXXXXXX)'),
+              keyboardType: TextInputType.phone,
+              validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+            ),
+            const SizedBox(height: 10),
+          ],
+          TextFormField(
+            controller: emailC,
+            decoration: deco('ইমেইল'),
+            keyboardType: TextInputType.emailAddress,
+            validator: (v) => (v ?? '').contains('@') ? null : 'সঠিক ইমেইল দিন',
+          ),
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: passC,
+            decoration: deco('পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)'),
+            obscureText: true,
+            validator: (v) => (v ?? '').length >= 6 ? null : 'কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন',
+          ),
+          if (error.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(error, style: const TextStyle(color: Color(0xFFB3261E))),
+            ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: busy ? null : submit,
+            child: busy
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                : Text(signup ? 'অ্যাকাউন্ট খুলুন' : 'লগইন করুন'),
+          ),
+          TextButton(
+            onPressed: () => setState(() {
+              signup = !signup;
+              error = '';
+            }),
+            child: Text(signup ? 'আগে থেকেই অ্যাকাউন্ট আছে? লগইন করুন' : 'নতুন? অ্যাকাউন্ট খুলুন'),
           ),
         ]),
       ),
-      const SizedBox(height: 10),
-      for (final t in items)
-        Card(
-          color: Colors.white,
-          elevation: 0,
-          margin: const EdgeInsets.only(bottom: 10),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: ListTile(
-            title: Text(t),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(const SnackBar(content: Text('শীঘ্রই আসছে'))),
-          ),
-        ),
-    ]);
+    );
+  }
+}
+
+class MyOrdersPage extends StatefulWidget {
+  const MyOrdersPage({super.key});
+  @override
+  State<MyOrdersPage> createState() => _MyOrdersPageState();
+}
+
+class _MyOrdersPageState extends State<MyOrdersPage> {
+  late Future<List<Map<String, dynamic>>> future = load();
+
+  Future<List<Map<String, dynamic>>> load() async {
+    final t = await auth.token();
+    if (t == null) throw Exception('no token');
+    return Api.myOrders(auth.uid, t);
+  }
+
+  String dateOf(dynamic v) {
+    final d = DateTime.tryParse('${v ?? ''}')?.toLocal();
+    return d == null ? '' : '${bn(d.day)}/${bn(d.month)}/${bn(d.year)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('আমার অর্ডার')),
+      body: FutureBuilder<List<Map<String, dynamic>>>(
+        future: future,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snap.hasError) {
+            return Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Text('অর্ডার আনা যায়নি', style: TextStyle(color: kMuted)),
+                TextButton(onPressed: () => setState(() => future = load()), child: const Text('আবার চেষ্টা করুন')),
+              ]),
+            );
+          }
+          final list = snap.data ?? [];
+          if (list.isEmpty) return const Center(child: Text('এখনও কোনো অর্ডার নেই', style: TextStyle(color: kMuted)));
+          return ListView(padding: const EdgeInsets.all(16), children: [
+            for (final o in list)
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    Text(dateOf(o['createdAt']), style: const TextStyle(color: kMuted)),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                      decoration: BoxDecoration(color: const Color(0xFFFBF5E9), borderRadius: BorderRadius.circular(10)),
+                      child: Text('${o['status'] ?? ''}', style: const TextStyle(color: kGold, fontWeight: FontWeight.bold)),
+                    ),
+                  ]),
+                  const SizedBox(height: 8),
+                  for (final i in ((o['items'] as List?) ?? []))
+                    Text('${i['name']} (${i['size']}, ${i['color']}) × ${bn(i['qty'] ?? 0)}'),
+                  const SizedBox(height: 8),
+                  Text('মোট ${money(((o['total'] ?? 0) as num).toInt())} · ${o['payment'] ?? ''}',
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: kGold)),
+                  if (o['trxId'] != null)
+                    Text(o['paid'] == true ? '✅ পেমেন্ট যাচাই হয়েছে' : '⏳ পেমেন্ট যাচাই চলছে',
+                        style: const TextStyle(color: kMuted, fontSize: 13)),
+                ]),
+              ),
+          ]);
+        },
+      ),
+    );
   }
 }

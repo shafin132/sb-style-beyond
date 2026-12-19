@@ -48,7 +48,9 @@ class Api {
 
   // ---- পড়া ----
   static Future<List<Map<String, dynamic>>> products() async {
-    final r = await http.get(Uri.parse('$_base/products?pageSize=300&key=$kApiKey')).timeout(_timeout);
+    const fs = ['name', 'cat', 'price', 'emoji', 'bg', 'desc', 'image', 'active', 'createdAt', 'stock'];
+    final mask = fs.map((f) => 'mask.fieldPaths=$f').join('&');
+    final r = await http.get(Uri.parse('$_base/products?pageSize=300&$mask&key=$kApiKey')).timeout(_timeout);
     if (r.statusCode != 200) throw Exception('products ${r.statusCode}');
     final docs = (jsonDecode(r.body)['documents'] as List?) ?? [];
     final list = docs.map(_doc).toList();
@@ -64,6 +66,8 @@ class Api {
   }
 
   static Future<Map<String, dynamic>?> banner() => _one('settings/banner');
+  static Future<Map<String, dynamic>?> paymentInfo() => _one('settings/payment');
+  static Future<Map<String, dynamic>?> product(String id) => _one('products/$id');
 
   /// কুপনের ছাড় (শতাংশ) ফেরত দেয়; কুপন না থাকলে বা বন্ধ থাকলে null।
   static Future<int?> couponPercent(String code) async {
@@ -76,11 +80,43 @@ class Api {
   }
 
   // ---- লেখা ----
-  static Future<void> placeOrder(Map<String, dynamic> order) async {
+  static Future<void> placeOrder(Map<String, dynamic> order, {String? token}) async {
     final body = jsonEncode({'fields': order.map((k, v) => MapEntry(k, _encode(v)))});
     final r = await http
-        .post(Uri.parse('$_base/orders?key=$kApiKey'), headers: {'Content-Type': 'application/json'}, body: body)
+        .post(Uri.parse('$_base/orders?key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', if (token != null) 'Authorization': 'Bearer $token'},
+            body: body)
         .timeout(_timeout);
     if (r.statusCode != 200) throw Exception('order ${r.statusCode}');
+  }
+
+  /// লগইন করা ক্রেতার নিজের অর্ডার
+  static Future<List<Map<String, dynamic>>> myOrders(String uid, String token) async {
+    final body = jsonEncode({
+      'structuredQuery': {
+        'from': [
+          {'collectionId': 'orders'}
+        ],
+        'where': {
+          'fieldFilter': {
+            'field': {'fieldPath': 'uid'},
+            'op': 'EQUAL',
+            'value': {'stringValue': uid}
+          }
+        },
+        'limit': 100
+      }
+    });
+    final r = await http
+        .post(Uri.parse('$_base:runQuery?key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('myOrders ${r.statusCode}');
+    final list = (jsonDecode(r.body) as List)
+        .where((e) => e is Map && e['document'] != null)
+        .map((e) => _doc(e['document']))
+        .toList();
+    list.sort((a, b) => ((b['createdAt'] ?? '') as String).compareTo((a['createdAt'] ?? '') as String));
+    return list;
   }
 }

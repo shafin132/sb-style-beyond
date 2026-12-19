@@ -1,0 +1,12 @@
+    match /orders/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['customer','items','subtotal','discount','delivery','total','coupon','payment','status','createdAt','trxId','payPhone','uid'])
+        && request.resource.data.status == 'নতুন'
+        && request.resource.data.total is int
+        && request.resource.data.total > 0
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.items.size() <= 50
+        && request.resource.data.customer is map
+        && (!('uid' in request.resource.data) || (request.auth != null && request.resource.data.uid == request.auth.uid));
+      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
