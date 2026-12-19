@@ -1,8 +1,11 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'auth.dart';
@@ -13,6 +16,53 @@ Future<void> main() async {
   await wish.restore();
   store.load();
   runApp(const SbApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) => checkUpdate());
+}
+
+/// CI বিল্ডের নম্বর (--dart-define=BUILD_NUMBER=...)। নতুন APK বের হলে এটা বাড়ে।
+const kBuild = int.fromEnvironment('BUILD_NUMBER', defaultValue: 0);
+final navKey = GlobalKey<NavigatorState>();
+
+Future<void> checkUpdate() async {
+  if (kIsWeb || kBuild == 0) return;
+  try {
+    final r = await http
+        .get(Uri.parse('https://api.github.com/repos/shafin132/sb-style-beyond/releases/tags/latest'))
+        .timeout(const Duration(seconds: 10));
+    if (r.statusCode != 200) return;
+    final j = jsonDecode(r.body) as Map<String, dynamic>;
+    final m = RegExp(r'v(\d+)').firstMatch('${j['name'] ?? ''}');
+    if (m == null || int.parse(m.group(1)!) <= kBuild) return;
+    final assets = (j['assets'] as List?) ?? [];
+    final url = assets.isNotEmpty ? '${assets.first['browser_download_url']}' : '';
+    if (url.isEmpty) return;
+    final notes = '${j['body'] ?? ''}'.trim();
+    final ctx = navKey.currentContext;
+    if (ctx == null) return;
+    // ignore: use_build_context_synchronously
+    showDialog(
+      context: ctx,
+      builder: (c) => AlertDialog(
+        title: const Text('নতুন আপডেট এসেছে 🎉'),
+        content: SingleChildScrollView(
+          child: Text(
+            notes.isEmpty ? 'অ্যাপে নতুন ফিচার ও উন্নতি যোগ হয়েছে।' : notes,
+            style: const TextStyle(height: 1.6),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('পরে')),
+          FilledButton(
+            onPressed: () {
+              launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+              Navigator.pop(c);
+            },
+            child: const Text('আপডেট করুন'),
+          ),
+        ],
+      ),
+    );
+  } catch (_) {}
 }
 
 const kInk = Color(0xFF1D1B1A);
@@ -236,6 +286,7 @@ class SbApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: navKey,
       title: 'SB Style Beyond',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(

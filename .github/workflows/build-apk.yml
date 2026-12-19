@@ -35,12 +35,13 @@ jobs:
       - run: flutter pub get
 
       - name: Build release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --dart-define=BUILD_NUMBER=${{ github.run_number }}
 
       - name: Publish APK to Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: SB Style Beyond (সর্বশেষ APK)
+          name: SB Style Beyond v${{ github.run_number }}
+          body_path: whatsnew.txt
           files: build/app/outputs/flutter-apk/app-release.apk
           make_latest: true
