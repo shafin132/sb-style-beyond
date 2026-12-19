@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:io' show Directory, File;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -1089,6 +1091,7 @@ class ProfilePage extends StatelessWidget {
           ['❤️ পছন্দের তালিকা', const WishlistPage()],
           ['📍 ঠিকানা', const AddressPage()],
           ['🔔 নোটিফিকেশন', const NotificationsPage()],
+          ['🛍️ রিসেলার অ্যাকাউন্ট', const ResellerPage()],
           ['💬 সাহায্য ও সাপোর্ট', const SupportPage()],
         ])
           Card(
@@ -1601,4 +1604,662 @@ class _SupportPageState extends State<SupportPage> {
       ]),
     );
   }
+}
+
+
+// ---------- রিসেলার ----------
+Future<void> shareProduct(BuildContext context, Product p, List<String> imgs, String text) async {
+  final m = ScaffoldMessenger.of(context);
+  try {
+    final files = <XFile>[];
+    if (!kIsWeb) {
+      for (var i = 0; i < imgs.length; i++) {
+        final src = imgs[i];
+        if (!src.startsWith('data:')) continue;
+        final f = File('${Directory.systemTemp.path}/sb_${p.id}_$i.jpg');
+        await f.writeAsBytes(base64Decode(src.substring(src.indexOf(',') + 1)));
+        files.add(XFile(f.path, mimeType: 'image/jpeg'));
+      }
+    }
+    if (files.isEmpty) {
+      await Clipboard.setData(ClipboardData(text: text));
+      m
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('বিবরণ কপি হয়েছে')));
+    } else {
+      await Share.shareXFiles(files, text: text);
+    }
+  } catch (_) {
+    await Clipboard.setData(ClipboardData(text: text));
+    m
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('বিবরণ কপি হয়েছে')));
+  }
+}
+
+InputDecoration _deco(String hint) => InputDecoration(
+      hintText: hint,
+      filled: true,
+      fillColor: Colors.white,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+    );
+
+class ResellerPage extends StatefulWidget {
+  const ResellerPage({super.key});
+  @override
+  State<ResellerPage> createState() => _ResellerPageState();
+}
+
+class _ResellerPageState extends State<ResellerPage> {
+  bool loading = true;
+  String error = '';
+  Map<String, dynamic>? me;
+  Map<String, int> wholesale = {};
+
+  @override
+  void initState() {
+    super.initState();
+    if (auth.loggedIn) {
+      load();
+    } else {
+      loading = false;
+    }
+  }
+
+  Future<void> load() async {
+    setState(() {
+      loading = true;
+      error = '';
+    });
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      me = await Api.reseller(auth.uid, t);
+      if (me != null && me!['status'] == 'approved') wholesale = await Api.wholesale(t);
+    } catch (_) {
+      error = 'তথ্য আনা যায়নি, ইন্টারনেট দেখে আবার চেষ্টা করুন';
+    }
+    if (mounted) setState(() => loading = false);
+  }
+
+  Widget note(String emoji, String title, String body) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(emoji, style: const TextStyle(fontSize: 56)),
+            const SizedBox(height: 10),
+            Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+            const SizedBox(height: 8),
+            Text(body, style: const TextStyle(color: kMuted, height: 1.6), textAlign: TextAlign.center),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    Widget body;
+    if (!auth.loggedIn) {
+      body = Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        note('🔐', 'আগে লগইন করুন', 'রিসেলার অ্যাকাউন্ট খুলতে প্রথমে নিজের অ্যাকাউন্টে লগইন করতে হবে।'),
+        FilledButton(
+          onPressed: () async {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => const AuthPage()));
+            if (auth.loggedIn && mounted) load();
+          },
+          child: const Text('লগইন / নতুন অ্যাকাউন্ট'),
+        ),
+      ]);
+    } else if (loading) {
+      body = const Center(child: CircularProgressIndicator());
+    } else if (error.isNotEmpty) {
+      body = Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        note('📡', 'সমস্যা হয়েছে', error),
+        TextButton(onPressed: load, child: const Text('আবার চেষ্টা করুন')),
+      ]);
+    } else if (me == null) {
+      body = ResellerApply(onDone: load);
+    } else if (me!['status'] == 'approved') {
+      body = ResellerHome(wholesale);
+    } else if (me!['status'] == 'rejected') {
+      body = note('😕', 'আবেদন গ্রহণ করা যায়নি', 'বিস্তারিত জানতে সাহায্য ও সাপোর্ট পাতায় যোগাযোগ করুন।');
+    } else {
+      body = Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        note('⏳', 'আবেদন যাচাই চলছে', 'আপনার ফি আমরা মিলিয়ে দেখছি। অনুমোদন হলেই এখানে সব পণ্য ও রিসেলার দাম দেখতে পাবেন।'),
+        TextButton(onPressed: load, child: const Text('আবার দেখুন')),
+      ]);
+    }
+    return Scaffold(appBar: AppBar(title: const Text('রিসেলার অ্যাকাউন্ট')), body: body);
+  }
+}
+
+class ResellerApply extends StatefulWidget {
+  final VoidCallback onDone;
+  const ResellerApply({super.key, required this.onDone});
+  @override
+  State<ResellerApply> createState() => _ResellerApplyState();
+}
+
+class _ResellerApplyState extends State<ResellerApply> {
+  final form = GlobalKey<FormState>();
+  final nameC = TextEditingController();
+  final phoneC = TextEditingController();
+  final trxC = TextEditingController();
+  final payPhoneC = TextEditingController();
+  int fee = 500;
+  Map<String, dynamic> payInfo = {};
+  String pay = '';
+  bool sending = false;
+  String error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    nameC.text = auth.name;
+    phoneC.text = auth.phone;
+    Api.resellerSettings().then((m) {
+      final f = m?['fee'];
+      if (mounted && f is num && f > 0) setState(() => fee = f.toInt());
+    }).catchError((_) {});
+    Api.paymentInfo().then((m) {
+      if (m != null && mounted) {
+        setState(() {
+          payInfo = m;
+          final methods = this.methods;
+          if (methods.isNotEmpty) pay = methods.first;
+        });
+      }
+    }).catchError((_) {});
+  }
+
+  String numberOf(String m) => ((m == 'bKash' ? payInfo['bkash'] : payInfo['nagad']) ?? '').toString();
+  List<String> get methods => [
+        if (numberOf('bKash').isNotEmpty) 'bKash',
+        if (numberOf('Nagad').isNotEmpty) 'Nagad',
+      ];
+
+  Future<void> submit() async {
+    if (!form.currentState!.validate()) return;
+    setState(() {
+      sending = true;
+      error = '';
+    });
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      await Api.applyReseller(auth.uid, {
+        'uid': auth.uid,
+        'name': nameC.text.trim(),
+        'phone': phoneC.text.trim(),
+        'email': auth.email,
+        'payment': pay,
+        'trxId': trxC.text.trim().toUpperCase(),
+        'payPhone': payPhoneC.text.trim(),
+        'fee': fee,
+        'status': 'pending',
+        'createdAt': DateTime.now(),
+      }, t);
+      widget.onDone();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          sending = false;
+          error = 'আবেদন পাঠানো যায়নি, আবার চেষ্টা করুন';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Form(
+      key: form,
+      child: ListView(padding: const EdgeInsets.all(16), children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: const Color(0xFFFBF5E9), borderRadius: BorderRadius.circular(16)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('রিসেলার হোন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            const SizedBox(height: 8),
+            Text(
+              '• একবারের ফি মাত্র ${money(fee)}\n'
+              '• সব পণ্যের ছবি ও বিবরণ পাবেন, ফেসবুক বা অন্য জায়গায় বিক্রি করতে পারবেন\n'
+              '• প্রতিটা পণ্যের জন্য আলাদা রিসেলার দাম থাকবে\n'
+              '• নিজের ইচ্ছামতো দামে বিক্রি করুন, লাভ আপনার\n'
+              '• ডেলিভারি আমরা দেব',
+              style: const TextStyle(height: 1.7),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 16),
+        TextFormField(controller: nameC, decoration: _deco('আপনার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? 'নাম দিন' : null),
+        const SizedBox(height: 10),
+        TextFormField(
+          controller: phoneC,
+          decoration: _deco('মোবাইল নম্বর (01XXXXXXXXX)'),
+          keyboardType: TextInputType.phone,
+          validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+        ),
+        const SizedBox(height: 16),
+        if (methods.isEmpty)
+          const Text('ফি নেওয়ার নম্বর এখনো দেওয়া হয়নি। একটু পরে আবার চেষ্টা করুন বা সাপোর্টে যোগাযোগ করুন।', style: TextStyle(color: kMuted))
+        else ...[
+          const Text('ফি পাঠান', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            for (final m in methods) ChoiceChip(label: Text(m), selected: pay == m, onSelected: (_) => setState(() => pay = m)),
+          ]),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+            child: Text('$pay নম্বর: ${numberOf(pay)}\nএই নম্বরে ${money(fee)} "সেন্ড মানি" করুন। তারপর নিচে TrxID ও যে নম্বর থেকে পাঠিয়েছেন তা লিখুন।',
+                style: const TextStyle(height: 1.6)),
+          ),
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: trxC,
+            decoration: _deco('TrxID'),
+            textCapitalization: TextCapitalization.characters,
+            validator: (v) => RegExp(r'^[A-Za-z0-9]{6,20}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক TrxID দিন',
+          ),
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: payPhoneC,
+            decoration: _deco('যে নম্বর থেকে টাকা পাঠিয়েছেন'),
+            keyboardType: TextInputType.phone,
+            validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+          ),
+          if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(error, style: const TextStyle(color: Color(0xFFB3261E)))),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: sending ? null : submit,
+            child: sending
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                : const Text('আবেদন পাঠান'),
+          ),
+        ],
+      ]),
+    );
+  }
+}
+
+class ResellerHome extends StatelessWidget {
+  final Map<String, int> wholesale;
+  const ResellerHome(this.wholesale, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Column(children: [
+        const TabBar(tabs: [Tab(text: 'পণ্য'), Tab(text: 'আমার বিক্রি')]),
+        Expanded(
+          child: TabBarView(children: [
+            ResellerProducts(wholesale),
+            const ResellerOrders(),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class ResellerProducts extends StatelessWidget {
+  final Map<String, int> wholesale;
+  const ResellerProducts(this.wholesale, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final list = store.items.where((p) => wholesale.containsKey(p.id)).toList();
+    if (list.isEmpty) {
+      return const Center(child: Text('এখনও রিসেলার পণ্য যোগ হয়নি', style: TextStyle(color: kMuted)));
+    }
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      for (final p in list)
+        InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ResellerProductPage(p, wholesale[p.id]!))),
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+            child: Row(children: [
+              Container(
+                width: 72,
+                height: 72,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(12)),
+                child: productPic(p, 32),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  Text('রিসেলার দাম ${money(wholesale[p.id]!)}', style: const TextStyle(color: kGold, fontWeight: FontWeight.bold)),
+                  Text('সাধারণ দাম ${money(p.price)}', style: const TextStyle(color: kMuted, fontSize: 13)),
+                ]),
+              ),
+              const Icon(Icons.chevron_right),
+            ]),
+          ),
+        ),
+    ]);
+  }
+}
+
+class ResellerOrders extends StatefulWidget {
+  const ResellerOrders({super.key});
+  @override
+  State<ResellerOrders> createState() => _ResellerOrdersState();
+}
+
+class _ResellerOrdersState extends State<ResellerOrders> {
+  late Future<List<Map<String, dynamic>>> future = load();
+
+  Future<List<Map<String, dynamic>>> load() async {
+    final t = await auth.token();
+    if (t == null) throw Exception('login');
+    final all = await Api.myOrders(auth.uid, t);
+    return all.where((o) => o['reseller'] != null).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: future,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        if (snap.hasError) {
+          return Center(child: TextButton(onPressed: () => setState(() => future = load()), child: const Text('আবার চেষ্টা করুন')));
+        }
+        final list = snap.data ?? [];
+        int earned = 0, pending = 0;
+        for (final o in list) {
+          final pr = ((o['profit'] ?? 0) as num).toInt();
+          if (o['status'] == 'ডেলিভারড') {
+            earned += pr;
+          } else if (o['status'] != 'বাতিল') {
+            pending += pr;
+          }
+        }
+        return RefreshIndicator(
+          onRefresh: () async => setState(() => future = load()),
+          child: ListView(padding: const EdgeInsets.all(16), children: [
+            Row(children: [
+              Expanded(child: _stat('অর্জিত লাভ', money(earned))),
+              const SizedBox(width: 10),
+              Expanded(child: _stat('অপেক্ষমাণ লাভ', money(pending))),
+            ]),
+            const SizedBox(height: 12),
+            if (list.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('এখনও কোনো বিক্রি নেই', style: TextStyle(color: kMuted)))),
+            for (final o in list)
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    Text('${(o['customer'] as Map?)?['name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    Text('${o['status'] ?? ''}', style: const TextStyle(color: kGold, fontWeight: FontWeight.bold)),
+                  ]),
+                  const SizedBox(height: 6),
+                  for (final i in ((o['items'] as List?) ?? [])) Text('${i['name']} (${i['size']}, ${i['color']}) × ${bn(i['qty'] ?? 0)}'),
+                  const SizedBox(height: 6),
+                  Text('ক্রেতা দেবে ${money(((o['total'] ?? 0) as num).toInt())} · আপনার লাভ ${money(((o['profit'] ?? 0) as num).toInt())}',
+                      style: const TextStyle(color: kMuted, fontSize: 13)),
+                ]),
+              ),
+          ]),
+        );
+      },
+    );
+  }
+
+  Widget _stat(String label, String value) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(color: kMuted, fontSize: 13)),
+          const SizedBox(height: 4),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20, color: kGold)),
+        ]),
+      );
+}
+
+class ResellerProductPage extends StatefulWidget {
+  final Product p;
+  final int wholesale;
+  const ResellerProductPage(this.p, this.wholesale, {super.key});
+  @override
+  State<ResellerProductPage> createState() => _ResellerProductPageState();
+}
+
+class _ResellerProductPageState extends State<ResellerProductPage> {
+  final form = GlobalKey<FormState>();
+  final sellC = TextEditingController();
+  final nameC = TextEditingController();
+  final phoneC = TextEditingController();
+  final addrC = TextEditingController();
+  String? size;
+  String? color;
+  int qty = 1;
+  bool dhaka = true;
+  bool sending = false;
+  List<String> imgs = [];
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.p;
+    sellC.text = '${p.price}';
+    if (p.image.isNotEmpty) imgs = [p.image];
+    Api.product(p.id).then((m) {
+      if (m == null || !mounted) return;
+      final l = ((m['images'] as List?) ?? []).map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+      if (l.isNotEmpty) setState(() => imgs = l);
+    }).catchError((_) {});
+  }
+
+  int get sell => int.tryParse(sellC.text.trim()) ?? 0;
+  int get sub => sell * qty;
+  int get delivery {
+    if (store.freeAbove > 0 && sub >= store.freeAbove) return 0;
+    return dhaka ? store.feeDhaka : store.feeOutside;
+  }
+
+  int get profit => (sell - widget.wholesale) * qty;
+
+  void toast(String t) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(t)));
+
+  Future<void> submit() async {
+    if (!form.currentState!.validate()) return;
+    if (size == null || color == null) {
+      toast('সাইজ ও রং বেছে নিন');
+      return;
+    }
+    final cap = widget.p.stock[size!];
+    if (cap != null && qty > cap) {
+      toast('এই সাইজের স্টকে আছে মাত্র ${bn(cap)} পিস');
+      return;
+    }
+    setState(() => sending = true);
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      final p = widget.p;
+      await Api.placeOrder({
+        'customer': {
+          'name': nameC.text.trim(),
+          'phone': phoneC.text.trim(),
+          'address': addrC.text.trim(),
+          'area': dhaka ? 'ঢাকার ভেতরে' : 'ঢাকার বাইরে',
+        },
+        'items': [
+          {'productId': p.id, 'name': p.name, 'size': size!, 'color': color!, 'qty': qty, 'price': sell}
+        ],
+        'subtotal': sub,
+        'discount': 0,
+        'delivery': delivery,
+        'total': sub + delivery,
+        'coupon': '',
+        'payment': 'ক্যাশ অন ডেলিভারি',
+        'status': 'নতুন',
+        'createdAt': DateTime.now(),
+        'uid': auth.uid,
+        'reseller': {'uid': auth.uid, 'name': auth.name, 'phone': auth.phone},
+        'profit': profit,
+        'wholesaleTotal': widget.wholesale * qty,
+      }, token: t);
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('অর্ডার পাঠানো হয়েছে ✓ — "আমার বিক্রি" ট্যাবে দেখুন')));
+    } catch (_) {
+      if (mounted) setState(() => sending = false);
+      toast('অর্ডার পাঠানো যায়নি, আবার চেষ্টা করুন');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.p;
+    return Scaffold(
+      appBar: AppBar(title: Text(p.name)),
+      body: Form(
+        key: form,
+        child: ListView(padding: const EdgeInsets.all(16), children: [
+          SizedBox(
+            height: 200,
+            child: imgs.length > 1
+                ? ListView(scrollDirection: Axis.horizontal, children: [
+                    for (final src in imgs)
+                      Container(
+                        width: 200,
+                        margin: const EdgeInsets.only(right: 8),
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(16)),
+                        child: picSrc(src, p.emoji, 70, BoxFit.cover),
+                      ),
+                  ])
+                : Container(
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(16)),
+                    child: picSrc(imgs.isEmpty ? '' : imgs.first, p.emoji, 80, BoxFit.contain),
+                  ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () => shareProduct(context, p, imgs, '${p.name}\nদাম: ${money(sell)}\n${p.desc}'),
+            icon: const Icon(Icons.share),
+            label: const Text('ছবি ও বিবরণ শেয়ার করুন'),
+          ),
+          const SizedBox(height: 12),
+          Text('রিসেলার দাম ${money(widget.wholesale)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: kGold)),
+          Text('সাধারণ দাম ${money(p.price)}', style: const TextStyle(color: kMuted)),
+          const SizedBox(height: 6),
+          Text(p.desc, style: const TextStyle(color: kMuted, height: 1.5)),
+          const Divider(height: 28),
+          const Text('অর্ডার তুলুন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 10),
+          const Text('সাইজ', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, children: [
+            for (final s in p.sizeList)
+              ChoiceChip(
+                label: Text((p.stock[s] ?? 1) <= 0 ? '$s (শেষ)' : s),
+                selected: size == s,
+                showCheckmark: false,
+                onSelected: (p.stock[s] ?? 1) <= 0 ? null : (_) => setState(() => size = s),
+              ),
+          ]),
+          const SizedBox(height: 10),
+          Text('রং${color == null ? '' : ': $color'}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 12, children: [
+            for (final e in colorOptions.entries)
+              GestureDetector(
+                onTap: () => setState(() => color = e.key),
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: e.value,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: color == e.key ? kGold : Colors.black26, width: color == e.key ? 3 : 1),
+                  ),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 12),
+          Row(children: [
+            const Text('পরিমাণ', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Spacer(),
+            IconButton(onPressed: qty > 1 ? () => setState(() => qty--) : null, icon: const Icon(Icons.remove_circle_outline)),
+            Text(bn(qty), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            IconButton(onPressed: () => setState(() => qty++), icon: const Icon(Icons.add_circle_outline)),
+          ]),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: sellC,
+            decoration: _deco('আপনার বিক্রির দাম (প্রতি পিস)'),
+            keyboardType: TextInputType.number,
+            onChanged: (_) => setState(() {}),
+            validator: (v) {
+              final n = int.tryParse((v ?? '').trim()) ?? 0;
+              return n >= widget.wholesale ? null : 'রিসেলার দামের (${money(widget.wholesale)}) কম হতে পারবে না';
+            },
+          ),
+          const SizedBox(height: 16),
+          const Text('ক্রেতার তথ্য', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          TextFormField(controller: nameC, decoration: _deco('ক্রেতার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? 'নাম দিন' : null),
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: phoneC,
+            decoration: _deco('ক্রেতার মোবাইল (01XXXXXXXXX)'),
+            keyboardType: TextInputType.phone,
+            validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+          ),
+          const SizedBox(height: 10),
+          TextFormField(controller: addrC, decoration: _deco('ক্রেতার পূর্ণ ঠিকানা'), validator: (v) => (v ?? '').trim().isEmpty ? 'ঠিকানা দিন' : null),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, children: [
+            ChoiceChip(label: Text('ঢাকার ভেতরে (${money(store.feeDhaka)})'), selected: dhaka, onSelected: (_) => setState(() => dhaka = true)),
+            ChoiceChip(label: Text('ঢাকার বাইরে (${money(store.feeOutside)})'), selected: !dhaka, onSelected: (_) => setState(() => dhaka = false)),
+          ]),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: const Color(0xFFFBF5E9), borderRadius: BorderRadius.circular(14)),
+            child: Column(children: [
+              _line('পণ্যের দাম', money(sub)),
+              _line('ডেলিভারি', delivery == 0 ? 'ফ্রি' : money(delivery)),
+              _line('ক্রেতা দেবে (ক্যাশ অন ডেলিভারি)', money(sub + delivery), bold: true),
+              const Divider(),
+              _line('আপনার লাভ', money(profit), bold: true),
+            ]),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: sending ? null : submit,
+            child: sending
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                : const Text('অর্ডার পাঠান'),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _line(String a, String b, {bool bold = false}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Flexible(child: Text(a, style: TextStyle(fontWeight: bold ? FontWeight.bold : null))),
+          Text(b, style: TextStyle(fontWeight: bold ? FontWeight.bold : null)),
+        ]),
+      );
 }

@@ -1,0 +1,29 @@
+    match /resellers/{uid} {
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid','name','phone','email','payment','trxId','payPhone','fee','status','createdAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.uid == uid;
+      allow read: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+    match /wholesale/{id} {
+      allow read: if isAdmin() || (request.auth != null
+        && exists(/databases/$(database)/documents/resellers/$(request.auth.uid))
+        && get(/databases/$(database)/documents/resellers/$(request.auth.uid)).data.status == 'approved');
+      allow write: if isAdmin();
+    }
+    match /orders/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['customer','items','subtotal','discount','delivery','total','coupon','payment','status','createdAt','uid','reseller','profit','wholesaleTotal'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.reseller is map
+        && request.resource.data.profit is int
+        && request.resource.data.status == 'নতুন'
+        && request.resource.data.total is int
+        && request.resource.data.total > 0
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.items.size() <= 50
+        && request.resource.data.customer is map
+        && get(/databases/$(database)/documents/resellers/$(request.auth.uid)).data.status == 'approved';
+    }

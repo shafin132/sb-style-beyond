@@ -67,6 +67,44 @@ class Api {
 
   static Future<Map<String, dynamic>?> banner() => _one('settings/banner');
   static Future<Map<String, dynamic>?> delivery() => _one('settings/delivery');
+  static Future<Map<String, dynamic>?> resellerSettings() => _one('settings/reseller');
+
+  static Future<Map<String, dynamic>?> _get(String path, String token) async {
+    final r = await http
+        .get(Uri.parse('$_base/$path?key=$kApiKey'), headers: {'Authorization': 'Bearer $token'})
+        .timeout(_timeout);
+    if (r.statusCode == 404) return null;
+    if (r.statusCode != 200) throw Exception('$path ${r.statusCode}');
+    return _doc(jsonDecode(r.body));
+  }
+
+  static Future<Map<String, dynamic>?> reseller(String uid, String token) => _get('resellers/$uid', token);
+
+  static Future<void> applyReseller(String uid, Map<String, dynamic> data, String token) async {
+    final body = jsonEncode({'fields': data.map((k, v) => MapEntry(k, _encode(v)))});
+    final r = await http
+        .post(Uri.parse('$_base/resellers?documentId=$uid&key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('apply ${r.statusCode}');
+  }
+
+  /// রিসেলার দাম (শুধু অনুমোদিত রিসেলার পড়তে পারে): পণ্যের id -> দাম
+  static Future<Map<String, int>> wholesale(String token) async {
+    final r = await http
+        .get(Uri.parse('$_base/wholesale?pageSize=300&key=$kApiKey'), headers: {'Authorization': 'Bearer $token'})
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('wholesale ${r.statusCode}');
+    final docs = (jsonDecode(r.body)['documents'] as List?) ?? [];
+    final out = <String, int>{};
+    for (final d in docs) {
+      final m = _doc(d);
+      final pr = m['price'];
+      if (pr is num) out[m['id'] as String] = pr.toInt();
+    }
+    return out;
+  }
+
   static Future<Map<String, dynamic>?> support() => _one('settings/support');
   static Future<Map<String, dynamic>?> paymentInfo() => _one('settings/payment');
   static Future<Map<String, dynamic>?> product(String id) => _one('products/$id');
