@@ -88,8 +88,19 @@ class Product {
   final int price;
   final Color bg;
   final Map<String, int> stock;
+  final List<String> colors;
   const Product(this.id, this.name, this.cat, this.price, this.emoji, this.bg, this.desc,
-      [this.image = '', this.stock = const {}]);
+      [this.image = '', this.stock = const {}, this.colors = const []]);
+
+  /// অ্যাডমিনের দেওয়া রং ("নাম|#hex"); না থাকলে ডিফল্ট রং
+  Map<String, Color> get colorMap {
+    final out = <String, Color>{};
+    for (final c in colors) {
+      final i = c.indexOf('|');
+      if (i > 0) out[c.substring(0, i)] = parseColor(c.substring(i + 1));
+    }
+    return out.isEmpty ? colorOptions : out;
+  }
 
   /// স্টক দেওয়া থাকলে শুধু সেই সাইজগুলো, না থাকলে সব সাইজ
   List<String> get sizeList => stock.isEmpty ? sizes : allSizes.where(stock.containsKey).toList();
@@ -104,6 +115,7 @@ class Product {
         (m['desc'] ?? '') as String,
         (m['image'] ?? '') as String,
         stockOf(m['stock']),
+        m['colors'] is List ? (m['colors'] as List).map((e) => e.toString()).toList() : const <String>[],
       );
 }
 
@@ -615,7 +627,7 @@ class _ProductPageState extends State<ProductPage> {
         Text('রং${color == null ? '' : ': $color'}', style: const TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         Wrap(spacing: 12, children: [
-          for (final e in colorOptions.entries)
+          for (final e in p.colorMap.entries)
             GestureDetector(
               onTap: () => setState(() => color = e.key),
               child: Container(
@@ -646,6 +658,25 @@ class _ProductPageState extends State<ProductPage> {
             toast('কার্টে যোগ হয়েছে ✓');
           },
           child: const Text('কার্টে যোগ করুন'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.flash_on),
+          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), foregroundColor: kGold, side: const BorderSide(color: kGold)),
+          onPressed: () {
+            if (size == null || color == null) {
+              toast('সাইজ ও রং বেছে নিন');
+              return;
+            }
+            final cap = p.stock[size!];
+            if (cap != null && cart.qtyOf(p.id, size!) + 1 > cap) {
+              toast('এই সাইজের স্টকে আর নেই');
+              return;
+            }
+            cart.add(p, size!, color!);
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const CheckoutPage()));
+          },
+          label: const Text('এখনই অর্ডার করুন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         ),
       ]),
     );
@@ -2254,7 +2285,7 @@ class _ResellerProductPageState extends State<ResellerProductPage> {
           Text('রং${color == null ? '' : ': $color'}', style: const TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
           Wrap(spacing: 12, children: [
-            for (final e in colorOptions.entries)
+            for (final e in p.colorMap.entries)
               GestureDetector(
                 onTap: () => setState(() => color = e.key),
                 child: Container(

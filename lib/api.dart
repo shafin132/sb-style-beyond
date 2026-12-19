@@ -48,7 +48,7 @@ class Api {
 
   // ---- পড়া ----
   static Future<List<Map<String, dynamic>>> products() async {
-    const fs = ['name', 'cat', 'price', 'emoji', 'bg', 'desc', 'image', 'active', 'createdAt', 'stock'];
+    const fs = ['name', 'cat', 'price', 'emoji', 'bg', 'desc', 'image', 'active', 'createdAt', 'stock', 'colors'];
     final mask = fs.map((f) => 'mask.fieldPaths=$f').join('&');
     final r = await http.get(Uri.parse('$_base/products?pageSize=300&$mask&key=$kApiKey')).timeout(_timeout);
     if (r.statusCode != 200) throw Exception('products ${r.statusCode}');

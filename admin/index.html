@@ -198,29 +198,41 @@ function prods(){
     return '<div class="pr"><div class="th" style="background:'+esc(p.bg||"#eee")+'">'+(p.image?'<img src="'+esc(p.image)+'" alt="">':esc(p.emoji||"👕"))+'</div><div class="i"><b>'+esc(p.name)+'</b><small>'+esc(p.cat)+' · '+money(p.price)+(p.active===false?' · <span style="color:var(--red)">লুকানো</span>':'')+'</small></div><button class="btn sec sm" onclick="editProd(\''+p.id+'\')">এডিট</button></div>'
   }).join(""):'<p class="mut">কোনো পণ্য নেই</p>')+'</div>';
 }
-var curImgs=[];
+var curImgs=[],curCols=[];
+var PRE=[["কালো","#222222"],["নেভি","#1f3a68"],["সাদা","#f5f5f5"],["মেরুন","#7a1f33"],["লাল","#d32f2f"],["সবুজ","#2e7d32"],["ধূসর","#808080"],["হলুদ","#f2c230"],["গোলাপি","#ec6ea0"],["বাদামি","#7b4a2a"]];
 var SZ=["S","M","L","XL","XXL"];
 function editProd(id){
   var p=S.products.filter(function(x){return x.id===id})[0]||{cat:"পুরুষ",emoji:"👕",bg:"#fde8d7",active:true};
-  curImgs=(p.images&&p.images.length?p.images:(p.image?[p.image]:[])).slice(0,3);
+  curImgs=(p.images&&p.images.length?p.images:(p.image?[p.image]:[])).slice(0,10);
+  curCols=(p.colors||[]).slice();
   var st=p.stock||{};
   mopen('<h3>'+(id?"পণ্য এডিট":"নতুন পণ্য")+'</h3>'
   +'<label>নাম</label><input id="pn" value="'+esc(p.name)+'">'
   +'<div class="row"><div><label>ক্যাটাগরি</label><select id="pc">'+CATS.map(function(c){return '<option'+(c===p.cat?" selected":"")+'>'+c+'</option>'}).join("")+'</select></div><div><label>দাম (৳)</label><input id="pp" type="number" inputmode="numeric" value="'+esc(p.price)+'"></div></div>'
   +'<div class="row"><div><label>ইমোজি (ছবি না থাকলে)</label><input id="pe" value="'+esc(p.emoji)+'"></div><div><label>ব্যাকগ্রাউন্ড রং</label><input id="pb" type="color" value="'+esc(p.bg||"#fde8d7")+'" style="padding:3px;height:44px"></div></div>'
   +'<label>রিসেলার দাম (৳) — ফাঁকা রাখলে রিসেলারদের কাছে দেখাবে না</label><input id="pw" type="number" inputmode="numeric" value="'+(id&&S.wholesale[id]!==undefined?esc(S.wholesale[id]):"")+'">'
-  +'<label>পণ্যের ছবি (সর্বোচ্চ ৩টি, প্রথমটি মূল ছবি)</label>'
+  +'<label>পণ্যের ছবি (সর্বোচ্চ ১০টি, প্রথমটি মূল ছবি)</label>'
   +'<div id="pv" class="pvrow"></div>'
   +'<input id="pf" type="file" accept="image/*" multiple style="display:none" onchange="pickImg(this)">'
   +'<button type="button" class="btn sec" style="width:100%" onclick="$(\'pf\').click()">📷 ছবি বাছুন</button>'
+  +'<label style="margin-top:12px">পণ্যের রং (যেগুলো দেবেন শুধু সেগুলোই অ্যাপে দেখাবে)</label>'
+  +'<div id="cv" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px"></div>'
+  +'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">'+PRE.map(function(c,i){return '<button type="button" class="btn sec sm" onclick="addCol('+i+')"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:'+c[1]+';border:1px solid #999;vertical-align:middle"></span> '+c[0]+'</button>'}).join("")+'</div>'
+  +'<div class="row"><div><input id="cn" placeholder="নিজের রঙের নাম"></div><div style="display:flex;gap:6px"><input id="cx" type="color" value="#3366cc" style="padding:3px;height:44px;width:60px"><button type="button" class="btn sec" onclick="addCustom()">+ যোগ</button></div></div>'
   +'<label style="margin-top:12px">সাইজ ও স্টক (টিক দিলে সংখ্যা দিন; কিছু না দিলে সীমাহীন)</label>'
   +'<div class="szgrid">'+SZ.map(function(z){var on=st[z]!==undefined;return '<div class="sz"><label><input type="checkbox" id="zc_'+z+'" style="width:auto" '+(on?"checked":"")+'> '+z+'</label><input id="zn_'+z+'" type="number" inputmode="numeric" min="0" placeholder="পিস" value="'+(on?esc(st[z]):"")+'"></div>'}).join("")+'</div>'
   +'<label>বিবরণ</label><textarea id="pd" rows="3">'+esc(p.desc)+'</textarea>'
   +'<label><input id="pa" type="checkbox" style="width:auto" '+(p.active===false?"":"checked")+'> অ্যাপে দেখান</label>'
   +'<div class="row" style="margin-top:14px"><button class="btn" onclick="saveProd(\''+(id||"")+'\')">সেভ</button><button class="btn sec" onclick="closeM()">বন্ধ</button></div>'
   +(id?'<button class="btn red" style="width:100%;margin-top:10px" onclick="delProd(\''+id+'\')">পণ্যটি মুছুন</button>':''));
-  drawImgs();
+  drawImgs();drawCols();
 }
+function drawCols(){
+  $("cv").innerHTML=curCols.length?curCols.map(function(c,i){var a=c.split("|");return '<span style="display:inline-flex;align-items:center;gap:6px;background:#f4f1ee;border-radius:20px;padding:4px 10px"><span style="width:16px;height:16px;border-radius:50%;background:'+esc(a[1])+';border:1px solid #999"></span>'+esc(a[0])+' <b style="cursor:pointer" onclick="rmCol('+i+')">×</b></span>'}).join(""):'<span class="mut">কোনো রং বাছা নেই (ডিফল্ট ৪টি রং দেখাবে)</span>';
+}
+function addCol(i){var s=PRE[i][0]+"|"+PRE[i][1];if(curCols.indexOf(s)<0)curCols.push(s);drawCols()}
+function addCustom(){var n=$("cn").value.trim().replace(/\|/g,"");if(!n){toast("রঙের নাম লিখুন");return}curCols.push(n+"|"+$("cx").value);$("cn").value="";drawCols()}
+function rmCol(i){curCols.splice(i,1);drawCols()}
 function drawImgs(){
   $("pv").innerHTML=curImgs.length?curImgs.map(function(u,i){return '<div class="pvi"><img src="'+esc(u)+'" alt=""><button type="button" onclick="rmImg('+i+')">×</button>'+(i===0?'<em>মূল</em>':'')+'</div>'}).join(""):'<div class="pvbox"><span>ছবি নেই</span></div>';
 }
@@ -229,10 +241,10 @@ function shrink(f,cb){
   var r=new FileReader();
   r.onload=function(){var im=new Image();
     im.onload=function(){
-      var M=600,k=Math.min(1,M/Math.max(im.width,im.height));
+      var M=520,k=Math.min(1,M/Math.max(im.width,im.height));
       var c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
       c.getContext("2d").drawImage(im,0,0,c.width,c.height);
-      cb(c.toDataURL("image/jpeg",0.72));
+      cb(c.toDataURL("image/jpeg",0.66));
     };
     im.onerror=function(){toast("একটি ছবি পড়া যায়নি");cb(null)};
     im.src=r.result};
@@ -241,8 +253,8 @@ function shrink(f,cb){
 function pickImg(inp){
   var fs=Array.prototype.slice.call(inp.files||[]);
   fs.forEach(function(f){
-    if(curImgs.length>=3){toast("সর্বোচ্চ ৩টি ছবি");return}
-    shrink(f,function(u){if(u&&curImgs.length<3){curImgs.push(u);drawImgs()}});
+    if(curImgs.length>=10){toast("সর্বোচ্চ ১০টি ছবি");return}
+    shrink(f,function(u){if(u&&curImgs.length<10){curImgs.push(u);drawImgs()}});
   });
   inp.value="";
 }
@@ -250,7 +262,7 @@ function saveProd(id){
   var stock={},bad=false;
   SZ.forEach(function(z){if($("zc_"+z).checked){var n=parseInt($("zn_"+z).value,10);if(isNaN(n)||n<0){bad=true}else stock[z]=n}});
   if(bad){toast("টিক দেওয়া সাইজের স্টক সংখ্যা দিন");return}
-  var d={name:$("pn").value.trim(),cat:$("pc").value,price:parseInt($("pp").value,10)||0,emoji:$("pe").value||"👕",bg:$("pb").value,images:curImgs.slice(),image:curImgs[0]||"",stock:stock,desc:$("pd").value.trim(),active:$("pa").checked};
+  var d={name:$("pn").value.trim(),cat:$("pc").value,price:parseInt($("pp").value,10)||0,emoji:$("pe").value||"👕",bg:$("pb").value,images:curImgs.slice(),image:curImgs[0]||"",colors:curCols.slice(),stock:stock,desc:$("pd").value.trim(),active:$("pa").checked};
   if(!d.name||d.price<=0){toast("নাম ও সঠিক দাম দিন");return}
   if(JSON.stringify(d.images).length>900000){toast("ছবিগুলো বেশি বড়, কম ছবি দিন");return}
   var wp=parseInt($("pw").value,10),dr=id?db.collection("products").doc(id):db.collection("products").doc();
