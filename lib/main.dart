@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'auth.dart';
@@ -8,6 +10,7 @@ import 'auth.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await auth.restore();
+  await wish.restore();
   store.load();
   runApp(const SbApp());
 }
@@ -440,12 +443,17 @@ class ProductCard extends StatelessWidget {
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
-            child: Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(color: p.bg, borderRadius: const BorderRadius.vertical(top: Radius.circular(16))),
-              alignment: Alignment.center,
-              child: productPic(p, 56),
-            ),
+            child: Stack(children: [
+              Positioned.fill(
+                child: Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(color: p.bg, borderRadius: const BorderRadius.vertical(top: Radius.circular(16))),
+                  alignment: Alignment.center,
+                  child: productPic(p, 56),
+                ),
+              ),
+              Positioned(top: 4, right: 4, child: HeartButton(p.id)),
+            ]),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
@@ -498,7 +506,7 @@ class _ProductPageState extends State<ProductPage> {
     final p = widget.p;
     final left = size == null ? null : p.stock[size!];
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(actions: [HeartButton(p.id), const SizedBox(width: 8)]),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Container(
           height: 300,
@@ -781,6 +789,12 @@ class _CheckoutPageState extends State<CheckoutPage> {
     super.initState();
     nameC.text = auth.name;
     phoneC.text = auth.phone;
+    SavedAddress.load().then((a) {
+      if (!mounted) return;
+      if (nameC.text.isEmpty) nameC.text = a.name;
+      if (phoneC.text.isEmpty) phoneC.text = a.phone;
+      if (addrC.text.isEmpty) addrC.text = a.text;
+    });
     if (Api.enabled) {
       Api.paymentInfo().then((m) {
         if (m != null && mounted) setState(() => payInfo = m);
@@ -981,10 +995,6 @@ class ProfilePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const soon = ['❤️ পছন্দের তালিকা', '📍 ঠিকানা', '🔔 নোটিফিকেশন', '💬 সাহায্য ও সাপোর্ট'];
-    void toast(String t) => ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(t)));
     return ListenableBuilder(
       listenable: auth,
       builder: (context, _) => ListView(padding: const EdgeInsets.all(16), children: [
@@ -1024,13 +1034,22 @@ class ProfilePage extends StatelessWidget {
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyOrdersPage())),
             ),
           ),
-        for (final t in soon)
+        for (final e in <List<Object>>[
+          ['❤️ পছন্দের তালিকা', const WishlistPage()],
+          ['📍 ঠিকানা', const AddressPage()],
+          ['🔔 নোটিফিকেশন', const NotificationsPage()],
+          ['💬 সাহায্য ও সাপোর্ট', const SupportPage()],
+        ])
           Card(
             color: Colors.white,
             elevation: 0,
             margin: const EdgeInsets.only(bottom: 10),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            child: ListTile(title: Text(t), trailing: const Icon(Icons.chevron_right), onTap: () => toast('শীঘ্রই আসছে')),
+            child: ListTile(
+              title: Text(e[0] as String),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => e[1] as Widget)),
+            ),
           ),
         if (auth.loggedIn)
           OutlinedButton(onPressed: () => auth.logout(), child: const Text('লগআউট')),
@@ -1209,6 +1228,326 @@ class _MyOrdersPageState extends State<MyOrdersPage> {
           ]);
         },
       ),
+    );
+  }
+}
+
+
+// ---------- পছন্দের তালিকা ----------
+class Wishlist extends ChangeNotifier {
+  final Set<String> ids = {};
+
+  Future<void> restore() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      ids.addAll(sp.getStringList('sb_wish') ?? []);
+    } catch (_) {}
+  }
+
+  bool has(String id) => ids.contains(id);
+
+  Future<void> toggle(String id) async {
+    if (!ids.remove(id)) ids.add(id);
+    notifyListeners();
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setStringList('sb_wish', ids.toList());
+    } catch (_) {}
+  }
+}
+
+final wish = Wishlist();
+
+class HeartButton extends StatelessWidget {
+  final String id;
+  const HeartButton(this.id, {super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: wish,
+        builder: (context, _) => IconButton(
+          visualDensity: VisualDensity.compact,
+          style: IconButton.styleFrom(backgroundColor: Colors.white70),
+          icon: Icon(wish.has(id) ? Icons.favorite : Icons.favorite_border,
+              color: wish.has(id) ? const Color(0xFFD32F2F) : kMuted, size: 22),
+          onPressed: () => wish.toggle(id),
+        ),
+      );
+}
+
+class WishlistPage extends StatelessWidget {
+  const WishlistPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('পছন্দের তালিকা')),
+      body: ListenableBuilder(
+        listenable: Listenable.merge([wish, store]),
+        builder: (context, _) {
+          final list = store.items.where((p) => wish.has(p.id)).toList();
+          if (list.isEmpty) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('এখনও কিছু পছন্দ করেননি।\nপণ্যের ছবির কোণায় ❤ চাপলে এখানে জমা হবে।',
+                    textAlign: TextAlign.center, style: TextStyle(color: kMuted, height: 1.6)),
+              ),
+            );
+          }
+          return GridView.count(
+            padding: const EdgeInsets.all(16),
+            crossAxisCount: 2,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 0.78,
+            children: [for (final p in list) ProductCard(p)],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ---------- সেভ করা ঠিকানা ----------
+class SavedAddress {
+  final String name, phone, text;
+  const SavedAddress(this.name, this.phone, this.text);
+
+  static Future<SavedAddress> load() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      return SavedAddress(sp.getString('sb_a_name') ?? '', sp.getString('sb_a_phone') ?? '', sp.getString('sb_a_text') ?? '');
+    } catch (_) {
+      return const SavedAddress('', '', '');
+    }
+  }
+
+  Future<void> save() async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString('sb_a_name', name);
+    await sp.setString('sb_a_phone', phone);
+    await sp.setString('sb_a_text', text);
+  }
+}
+
+class AddressPage extends StatefulWidget {
+  const AddressPage({super.key});
+  @override
+  State<AddressPage> createState() => _AddressPageState();
+}
+
+class _AddressPageState extends State<AddressPage> {
+  final nameC = TextEditingController();
+  final phoneC = TextEditingController();
+  final textC = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    SavedAddress.load().then((a) {
+      if (!mounted) return;
+      nameC.text = a.name.isEmpty ? auth.name : a.name;
+      phoneC.text = a.phone.isEmpty ? auth.phone : a.phone;
+      textC.text = a.text;
+    });
+  }
+
+  InputDecoration deco(String hint) => InputDecoration(
+        hintText: hint,
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+      );
+
+  Future<void> save() async {
+    final m = ScaffoldMessenger.of(context);
+    if (!RegExp(r'^01\d{9}$').hasMatch(phoneC.text.trim()) || textC.text.trim().isEmpty || nameC.text.trim().isEmpty) {
+      m
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('নাম, সঠিক মোবাইল নম্বর ও ঠিকানা দিন')));
+      return;
+    }
+    await SavedAddress(nameC.text.trim(), phoneC.text.trim(), textC.text.trim()).save();
+    m
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('ঠিকানা সেভ হয়েছে ✓ — অর্ডারের সময় নিজে থেকে বসবে')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('আমার ঠিকানা')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        TextField(controller: nameC, decoration: deco('নাম')),
+        const SizedBox(height: 10),
+        TextField(controller: phoneC, decoration: deco('মোবাইল নম্বর (01XXXXXXXXX)'), keyboardType: TextInputType.phone),
+        const SizedBox(height: 10),
+        TextField(controller: textC, decoration: deco('পূর্ণ ঠিকানা'), maxLines: 3),
+        const SizedBox(height: 16),
+        FilledButton(onPressed: save, child: const Text('সেভ করুন')),
+      ]),
+    );
+  }
+}
+
+// ---------- নোটিফিকেশন ----------
+class NotificationsPage extends StatefulWidget {
+  const NotificationsPage({super.key});
+  @override
+  State<NotificationsPage> createState() => _NotificationsPageState();
+}
+
+class _NotificationsPageState extends State<NotificationsPage> {
+  Future<List<Map<String, dynamic>>>? orders;
+
+  @override
+  void initState() {
+    super.initState();
+    if (auth.loggedIn && Api.enabled) orders = load();
+  }
+
+  Future<List<Map<String, dynamic>>> load() async {
+    final t = await auth.token();
+    if (t == null) return [];
+    return Api.myOrders(auth.uid, t);
+  }
+
+  String msg(String st) {
+    switch (st) {
+      case 'প্যাকিং':
+        return 'আপনার অর্ডারটি প্যাকিং হচ্ছে।';
+      case 'শিপড':
+        return 'আপনার অর্ডারটি পাঠানো হয়েছে।';
+      case 'ডেলিভারড':
+        return 'আপনার অর্ডারটি পৌঁছে গেছে। ধন্যবাদ!';
+      case 'বাতিল':
+        return 'আপনার অর্ডারটি বাতিল হয়েছে।';
+      default:
+        return 'আপনার অর্ডারটি আমরা পেয়েছি, শীঘ্রই কনফার্ম করা হবে।';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget card(String title, String body) => Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            Text(body, style: const TextStyle(color: kMuted, height: 1.5)),
+          ]),
+        );
+    return Scaffold(
+      appBar: AppBar(title: const Text('নোটিফিকেশন')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        if (store.bannerTitle.isNotEmpty) card('🎁 ${store.bannerTitle}', store.bannerSub),
+        if (!auth.loggedIn)
+          card('অর্ডারের খবর', 'লগইন করে অর্ডার দিলে এখানে অর্ডারের অবস্থার খবর দেখতে পাবেন।')
+        else
+          FutureBuilder<List<Map<String, dynamic>>>(
+            future: orders,
+            builder: (context, snap) {
+              if (snap.connectionState != ConnectionState.done) {
+                return const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()));
+              }
+              final list = snap.data ?? [];
+              if (list.isEmpty) return card('অর্ডারের খবর', 'এখনও কোনো অর্ডার নেই।');
+              return Column(children: [
+                for (final o in list)
+                  card('📦 ${o['status'] ?? ''} — ${money(((o['total'] ?? 0) as num).toInt())}', msg('${o['status'] ?? ''}')),
+              ]);
+            },
+          ),
+      ]),
+    );
+  }
+}
+
+// ---------- সাহায্য ও সাপোর্ট ----------
+class SupportPage extends StatefulWidget {
+  const SupportPage({super.key});
+  @override
+  State<SupportPage> createState() => _SupportPageState();
+}
+
+class _SupportPageState extends State<SupportPage> {
+  Map<String, dynamic> info = {};
+
+  @override
+  void initState() {
+    super.initState();
+    if (Api.enabled) {
+      Api.support().then((m) {
+        if (m != null && mounted) setState(() => info = m);
+      }).catchError((_) {});
+    }
+  }
+
+  Widget row(String label, String value) {
+    if (value.trim().isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: const TextStyle(color: kMuted, fontSize: 13)),
+            const SizedBox(height: 2),
+            Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          ]),
+        ),
+        TextButton(
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: value));
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(const SnackBar(content: Text('কপি হয়েছে')));
+          },
+          child: const Text('কপি'),
+        ),
+      ]),
+    );
+  }
+
+  Widget faq(String q, String a) => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+        child: ExpansionTile(
+          shape: const Border(),
+          collapsedShape: const Border(),
+          title: Text(q, style: const TextStyle(fontWeight: FontWeight.w600)),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          children: [Text(a, style: const TextStyle(color: kMuted, height: 1.6))],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final note = (info['note'] ?? '').toString();
+    final free = store.freeAbove > 0 ? ' ${money(store.freeAbove)} বা বেশি কিনলে ডেলিভারি ফ্রি।' : '';
+    return Scaffold(
+      appBar: AppBar(title: const Text('সাহায্য ও সাপোর্ট')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        row('ফোন', (info['phone'] ?? '').toString()),
+        row('হোয়াটসঅ্যাপ', (info['whatsapp'] ?? '').toString()),
+        row('সময়', (info['hours'] ?? '').toString()),
+        if (note.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: const Color(0xFFFBF5E9), borderRadius: BorderRadius.circular(16)),
+            child: Text(note, style: const TextStyle(height: 1.6)),
+          ),
+        const SizedBox(height: 6),
+        const Text('সাধারণ প্রশ্ন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 8),
+        faq('ডেলিভারি চার্জ কত?', 'ঢাকার ভেতরে ${money(store.feeDhaka)}, ঢাকার বাইরে ${money(store.feeOutside)}।$free'),
+        faq('কীভাবে টাকা দেব?', 'ক্যাশ অন ডেলিভারি, অথবা বিকাশ/নগদে আগে পাঠিয়ে TrxID দিয়ে অর্ডার করতে পারবেন।'),
+        faq('অর্ডারের অবস্থা কোথায় দেখব?', 'লগইন করে প্রোফাইল → আমার অর্ডার-এ দেখতে পাবেন।'),
+      ]),
     );
   }
 }
