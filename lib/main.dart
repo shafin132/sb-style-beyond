@@ -828,8 +828,207 @@ class _ProductPageState extends State<ProductPage> {
           },
           label: const Text('এখনই অর্ডার করুন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         ),
+        ChatButtons(p),
+        ReviewsSection(p.id),
       ]),
     );
+  }
+}
+
+String waNumber(String raw) {
+  var d = raw.replaceAll(RegExp(r'[^0-9]'), '');
+  if (d.startsWith('00')) d = d.substring(2);
+  if (d.startsWith('0')) d = '88$d';
+  return d;
+}
+
+/// পণ্যের পাতায় WhatsApp / Messenger-এ জিজ্ঞেস করার বাটন
+class ChatButtons extends StatefulWidget {
+  final Product p;
+  const ChatButtons(this.p, {super.key});
+  @override
+  State<ChatButtons> createState() => _ChatButtonsState();
+}
+
+class _ChatButtonsState extends State<ChatButtons> {
+  Map<String, dynamic> info = {};
+
+  @override
+  void initState() {
+    super.initState();
+    if (Api.enabled) {
+      Api.support().then((m) {
+        if (m != null && mounted) setState(() => info = m);
+      }).catchError((_) {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wa = (info['whatsapp'] ?? '').toString().trim();
+    var fb = (info['fb'] ?? '').toString().trim();
+    if (fb.contains('/')) fb = fb.split('/').where((e) => e.isNotEmpty).last;
+    if (wa.isEmpty && fb.isEmpty) return const SizedBox.shrink();
+    final p = widget.p;
+    final msg = 'আসসালামু আলাইকুম, আমি এই পণ্যটি সম্পর্কে জানতে চাই: ${p.name} (${money(p.price)})';
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(children: [
+        if (wa.isNotEmpty)
+          Expanded(
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.chat, color: Color(0xFF1FA855)),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), foregroundColor: const Color(0xFF1FA855), side: const BorderSide(color: Color(0xFF1FA855))),
+              label: const Text('WhatsApp'),
+              onPressed: () => launchUrl(Uri.parse('https://wa.me/${waNumber(wa)}?text=${Uri.encodeComponent(msg)}'), mode: LaunchMode.externalApplication),
+            ),
+          ),
+        if (wa.isNotEmpty && fb.isNotEmpty) const SizedBox(width: 10),
+        if (fb.isNotEmpty)
+          Expanded(
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.message, color: Color(0xFF1877F2)),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), foregroundColor: const Color(0xFF1877F2), side: const BorderSide(color: Color(0xFF1877F2))),
+              label: const Text('Messenger'),
+              onPressed: () => launchUrl(Uri.parse('https://m.me/$fb'), mode: LaunchMode.externalApplication),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+/// রেটিং ও রিভিউ
+class ReviewsSection extends StatefulWidget {
+  final String pid;
+  const ReviewsSection(this.pid, {super.key});
+  @override
+  State<ReviewsSection> createState() => _ReviewsSectionState();
+}
+
+class _ReviewsSectionState extends State<ReviewsSection> {
+  List<Map<String, dynamic>> list = [];
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!Api.enabled) {
+      setState(() => loading = false);
+      return;
+    }
+    try {
+      final l = await Api.reviews(widget.pid);
+      if (mounted) setState(() => list = l);
+    } catch (_) {}
+    if (mounted) setState(() => loading = false);
+  }
+
+  void toast(String t) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(t)));
+
+  Widget stars(num r, {double size = 16}) => Row(mainAxisSize: MainAxisSize.min, children: [
+        for (var i = 1; i <= 5; i++)
+          Icon(i <= r.round() ? Icons.star : Icons.star_border, size: size, color: const Color(0xFFE2A21A)),
+      ]);
+
+  Future<void> _write() async {
+    if (!auth.loggedIn) {
+      toast('রিভিউ দিতে আগে লগইন করুন (প্রোফাইল থেকে)');
+      return;
+    }
+    var rating = 5;
+    final tc = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('আপনার রিভিউ'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              for (var i = 1; i <= 5; i++)
+                IconButton(
+                  onPressed: () => setS(() => rating = i),
+                  icon: Icon(i <= rating ? Icons.star : Icons.star_border, color: const Color(0xFFE2A21A), size: 32),
+                ),
+            ]),
+            TextField(controller: tc, maxLines: 3, maxLength: 500, decoration: const InputDecoration(hintText: 'পণ্য কেমন লাগলো? (ঐচ্ছিক)')),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('পাঠান')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      final saved = await Api.addReview(widget.pid, auth.uid, {
+        'productId': widget.pid,
+        'name': auth.name.isEmpty ? 'ক্রেতা' : auth.name,
+        'rating': rating,
+        'text': tc.text.trim(),
+        'uid': auth.uid,
+        'createdAt': DateTime.now(),
+      }, t);
+      toast(saved ? 'ধন্যবাদ! রিভিউ যোগ হয়েছে ✓' : 'আপনি এই পণ্যে আগেই রিভিউ দিয়েছেন');
+      if (saved) _load();
+    } catch (_) {
+      toast('রিভিউ পাঠানো যায়নি, আবার চেষ্টা করুন');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final avg = list.isEmpty ? 0.0 : list.fold<num>(0, (a, r) => a + ((r['rating'] ?? 0) as num)) / list.length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Divider(height: 36),
+      Row(children: [
+        const Text('রিভিউ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        const SizedBox(width: 10),
+        if (list.isNotEmpty) ...[
+          stars(avg),
+          const SizedBox(width: 6),
+          Text('${bn(avg.toStringAsFixed(1))} (${bn(list.length)})', style: const TextStyle(color: kMuted)),
+        ],
+      ]),
+      const SizedBox(height: 8),
+      if (loading)
+        const Padding(padding: EdgeInsets.all(8), child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
+      else if (list.isEmpty)
+        const Text('এখনও কোনো রিভিউ নেই। প্রথম রিভিউ আপনিই দিন!', style: TextStyle(color: kMuted)),
+      for (final r in list.take(10))
+        Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text((r['name'] ?? 'ক্রেতা').toString(), style: const TextStyle(fontWeight: FontWeight.bold))),
+              stars((r['rating'] ?? 0) as num, size: 14),
+            ]),
+            if ((r['text'] ?? '').toString().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(r['text'].toString(), style: const TextStyle(height: 1.4)),
+            ],
+          ]),
+        ),
+      const SizedBox(height: 4),
+      OutlinedButton.icon(
+        icon: const Icon(Icons.rate_review_outlined),
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+        label: const Text('রিভিউ লিখুন'),
+        onPressed: _write,
+      ),
+      const SizedBox(height: 20),
+    ]);
   }
 }
 

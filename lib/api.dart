@@ -129,6 +129,68 @@ class Api {
             body: body)
         .timeout(_timeout);
     if (r.statusCode != 200) throw Exception('order ${r.statusCode}');
+    notifyOrder(order);
+  }
+
+  /// টেলিগ্রামে নতুন অর্ডারের খবর (অ্যাডমিন প্যানেলে টোকেন ও চ্যাট আইডি দেওয়া থাকলে)
+  static Future<void> notifyOrder(Map<String, dynamic> o) async {
+    try {
+      final t = await _one('settings/telegram');
+      final tok = (t?['token'] ?? '').toString().trim();
+      final chat = (t?['chat'] ?? '').toString().trim();
+      if (tok.isEmpty || chat.isEmpty) return;
+      final c = (o['customer'] as Map?) ?? {};
+      final items = ((o['items'] as List?) ?? [])
+          .map((i) => '• ${i['name']} (${i['size']}, ${i['color']}) x${i['qty']}')
+          .join('\n');
+      final res = o['reseller'] is Map ? '\n🛍️ রিসেলার: ${(o['reseller'] as Map)['name']}' : '';
+      final text = '🛒 নতুন অর্ডার!$res\n👤 ${c['name']}\n📞 ${c['phone']}\n📍 ${c['address']} (${c['area'] ?? ''})\n$items\n💰 মোট: ৳${o['total']}\n💳 ${o['payment']}'
+          '${o['trxId'] != null ? '\nTrxID: ${o['trxId']}' : ''}';
+      await http
+          .post(Uri.parse('https://api.telegram.org/bot$tok/sendMessage'), body: {'chat_id': chat, 'text': text})
+          .timeout(_timeout);
+    } catch (_) {}
+  }
+
+  // ---- রিভিউ ----
+  static Future<List<Map<String, dynamic>>> reviews(String pid) async {
+    final body = jsonEncode({
+      'structuredQuery': {
+        'from': [
+          {'collectionId': 'reviews'}
+        ],
+        'where': {
+          'fieldFilter': {
+            'field': {'fieldPath': 'productId'},
+            'op': 'EQUAL',
+            'value': {'stringValue': pid}
+          }
+        },
+        'limit': 50
+      }
+    });
+    final r = await http
+        .post(Uri.parse('$_base:runQuery?key=$kApiKey'), headers: {'Content-Type': 'application/json'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('reviews ${r.statusCode}');
+    final list = (jsonDecode(r.body) as List)
+        .where((e) => e is Map && e['document'] != null)
+        .map((e) => _doc(e['document']))
+        .toList();
+    list.sort((a, b) => ((b['createdAt'] ?? '') as String).compareTo((a['createdAt'] ?? '') as String));
+    return list;
+  }
+
+  /// true = সেভ হয়েছে, false = আগেই রিভিউ দেওয়া আছে
+  static Future<bool> addReview(String pid, String uid, Map<String, dynamic> data, String token) async {
+    final body = jsonEncode({'fields': data.map((k, v) => MapEntry(k, _encode(v)))});
+    final r = await http
+        .post(Uri.parse('$_base/reviews?documentId=${pid}_$uid&key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode == 409) return false;
+    if (r.statusCode != 200) throw Exception('review ${r.statusCode}');
+    return true;
   }
 
   /// লগইন করা ক্রেতার নিজের অর্ডার

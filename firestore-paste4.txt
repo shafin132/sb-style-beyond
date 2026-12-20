@@ -1,0 +1,13 @@
+    match /reviews/{rid} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && rid == request.resource.data.productId + '_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['productId','name','rating','text','uid','createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.productId is string
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && request.resource.data.text is string && request.resource.data.text.size() <= 500
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60;
+      allow delete: if isAdmin();
+    }

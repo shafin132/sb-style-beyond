@@ -83,7 +83,7 @@ var esc=function(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){r
 function toast(m){var t=$("toast");t.textContent=m;t.className="toast show";clearTimeout(toast.t);toast.t=setTimeout(function(){t.className="toast"},1800)}
 var STATUS=["নতুন","প্যাকিং","শিপড","ডেলিভারড","বাতিল"];
 var CATS=["পুরুষ","নারী","শিশু"];
-var S={tab:"dash",products:[],orders:[],coupons:[],banner:{},slides:[],filter:"সব",resellers:[],wholesale:{},rs:{}};
+var S={tab:"dash",products:[],orders:[],coupons:[],banner:{},slides:[],tg:{},reviews:[],filter:"সব",resellers:[],wholesale:{},rs:{}};
 var db,auth,unsubs=[];
 
 var cfg=window.SB_FIREBASE;
@@ -115,6 +115,8 @@ function listen(){
   unsubs.push(db.collection("settings").doc("delivery").onSnapshot(function(d){S.delivery=d.exists?d.data():{};render()},err));
   unsubs.push(db.collection("settings").doc("payment").onSnapshot(function(d){S.payment=d.exists?d.data():{};render()},err));
   unsubs.push(db.collection("settings").doc("banners").onSnapshot(function(d){S.slides=d.exists?(d.data().slides||[]):[];curSlides=S.slides.map(function(s){return Object.assign({},s)});render()},err));
+  unsubs.push(db.collection("settings").doc("telegram").onSnapshot(function(d){S.tg=d.exists?d.data():{};if(S.tab==="promo"&&!document.activeElement.id.match(/^tg/))render()},function(){}));
+  unsubs.push(db.collection("reviews").orderBy("createdAt","desc").limit(30).onSnapshot(function(s){S.reviews=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="promo")render()},function(){}));
   unsubs.push(db.collection("settings").doc("banner").onSnapshot(function(d){S.banner=d.exists?d.data():{};render()},err));
 }
 var baseTitle=document.title,unseen=0;
@@ -301,14 +303,22 @@ function markProfitPaid(id,v){db.collection("orders").doc(id).update({profitPaid
 function promo(){
   var b=S.banner||{};
   var py=S.payment||{},dv=S.delivery||{},sp=S.support||{};
-  return '<div class="card"><b>সাপোর্টের তথ্য (অ্যাপে দেখাবে)</b><label>ফোন নম্বর</label><input id="sph" inputmode="tel" value="'+esc(sp.phone||"")+'"><label>হোয়াটসঅ্যাপ নম্বর</label><input id="swa" inputmode="tel" value="'+esc(sp.whatsapp||"")+'"><label>কখন পাওয়া যাবে (যেমন: সকাল ১০টা – রাত ১০টা)</label><input id="shr" value="'+esc(sp.hours||"")+'"><label>নোট (রিটার্ন, ডেলিভারির সময় ইত্যাদি)</label><textarea id="snt" rows="3">'+esc(sp.note||"")+'</textarea><button class="btn" style="margin-top:12px" onclick="saveSup()">সেভ</button></div>'
+  return '<div class="card"><b>সাপোর্টের তথ্য (অ্যাপে দেখাবে)</b><label>ফোন নম্বর</label><input id="sph" inputmode="tel" value="'+esc(sp.phone||"")+'"><label>হোয়াটসঅ্যাপ নম্বর</label><input id="swa" inputmode="tel" value="'+esc(sp.whatsapp||"")+'"><label>ফেসবুক পেজ / মেসেঞ্জার ইউজারনেম (যেমন sbstylebeyond)</label><input id="sfb" value="'+esc(sp.fb||"")+'"><label>কখন পাওয়া যাবে (যেমন: সকাল ১০টা – রাত ১০টা)</label><input id="shr" value="'+esc(sp.hours||"")+'"><label>নোট (রিটার্ন, ডেলিভারির সময় ইত্যাদি)</label><textarea id="snt" rows="3">'+esc(sp.note||"")+'</textarea><button class="btn" style="margin-top:12px" onclick="saveSup()">সেভ</button></div>'
   +'<div class="card"><b>ডেলিভারি চার্জ</b><label>ঢাকার ভেতরে (৳)</label><input id="dd" type="number" inputmode="numeric" value="'+esc(dv.dhaka!==undefined?dv.dhaka:80)+'"><label>ঢাকার বাইরে (৳)</label><input id="do" type="number" inputmode="numeric" value="'+esc(dv.outside!==undefined?dv.outside:80)+'"><label>এত টাকার বেশি কিনলে ফ্রি (০ দিলে ফ্রি নেই)</label><input id="df" type="number" inputmode="numeric" value="'+esc(dv.freeAbove!==undefined?dv.freeAbove:3000)+'"><button class="btn" style="margin-top:12px" onclick="saveDel()">চার্জ সেভ</button></div>'
   +'<div class="card"><b>পেমেন্ট নম্বর (ক্রেতা এখানে টাকা পাঠাবে)</b><label>বিকাশ নম্বর</label><input id="pbk" inputmode="numeric" value="'+esc(py.bkash||"")+'" placeholder="01XXXXXXXXX"><label>নগদ নম্বর</label><input id="png" inputmode="numeric" value="'+esc(py.nagad||"")+'" placeholder="01XXXXXXXXX"><button class="btn" style="margin-top:12px" onclick="savePay()">নম্বর সেভ</button></div>'
   +slidesCard()
+  +'<div class="card"><b>🔔 টেলিগ্রামে নতুন অর্ডারের খবর</b><p class="mut" style="margin:4px 0 8px">১) টেলিগ্রামে @BotFather খুলে /newbot দিয়ে বট বানান, টোকেন পাবেন। ২) নিজের বটে একটা মেসেজ দিন। ৩) @userinfobot থেকে নিজের Id নম্বর নিন। দুটো নিচে বসান। এরপর অর্ডার এলে প্যানেল বন্ধ থাকলেও ফোনে খবর আসবে।</p><label>বট টোকেন</label><input id="tgt" value="'+esc((S.tg||{}).token||"")+'" placeholder="123456:ABC-DEF..."><label>আপনার চ্যাট Id</label><input id="tgc" inputmode="numeric" value="'+esc((S.tg||{}).chat||"")+'" placeholder="123456789"><div class="row" style="margin-top:12px"><button class="btn" onclick="saveTg()">সেভ</button><button class="btn sec" onclick="testTg()">টেস্ট মেসেজ</button></div></div>'
+  +'<div class="card"><b>⭐ সাম্প্রতিক রিভিউ</b>'+((S.reviews||[]).length?(S.reviews||[]).map(function(r){return '<div class="pr"><div class="i"><b>'+esc(r.name||"")+' · '+"★".repeat(r.rating||0)+'</b><small>'+esc(r.text||"(লেখা নেই)")+'</small></div><button class="btn red sm" onclick="delReview(\''+r.id+'\')">মুছুন</button></div>'}).join(""):'<p class="mut" style="margin-top:6px">এখনও কোনো রিভিউ নেই</p>')+'</div>'
   +'<div class="card"><b>কুপন</b>'+(S.coupons.length?S.coupons.map(function(c){return '<div class="pr"><div class="i"><b>'+esc(c.code)+'</b><small>'+bn(c.percent)+'% ছাড় · '+(c.active===false?"বন্ধ":"চালু")+'</small></div><button class="btn sec sm" onclick="togCoupon(\''+c.id+'\','+(c.active===false)+')">'+(c.active===false?"চালু করুন":"বন্ধ করুন")+'</button><button class="btn red sm" onclick="delCoupon(\''+c.id+'\')">মুছুন</button></div>'}).join(""):'<p class="mut" style="margin-top:6px">কোনো কুপন নেই</p>')
   +'<div class="row" style="margin-top:12px"><input id="cc" placeholder="কোড (যেমন WINTER20)"><input id="cp" type="number" inputmode="numeric" placeholder="ছাড় %"></div><button class="btn" style="margin-top:10px" onclick="addCoupon()">কুপন যোগ করুন</button></div>';
 }
-function saveSup(){db.collection("settings").doc("support").set({phone:$("sph").value.trim(),whatsapp:$("swa").value.trim(),hours:$("shr").value.trim(),note:$("snt").value.trim()}).then(function(){toast("সেভ হয়েছে ✓")},err)}
+function saveTg(){db.collection("settings").doc("telegram").set({token:$("tgt").value.trim(),chat:$("tgc").value.trim()}).then(function(){toast("সেভ হয়েছে ✓")},err)}
+function testTg(){
+  var t=$("tgt").value.trim(),c=$("tgc").value.trim();if(!t||!c){toast("টোকেন ও চ্যাট Id দিন");return}
+  fetch("https://api.telegram.org/bot"+t+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"chat_id="+encodeURIComponent(c)+"&text="+encodeURIComponent("✅ SB Style Beyond: টেলিগ্রাম সংযোগ ঠিক আছে")}).then(function(r){return r.json()}).then(function(j){toast(j.ok?"টেস্ট মেসেজ গেছে ✓":"হয়নি: "+(j.description||"ভুল তথ্য"))}).catch(function(){toast("পাঠানো যায়নি")});
+}
+function delReview(id){if(confirm("রিভিউটি মুছবেন?"))db.collection("reviews").doc(id).delete().then(function(){toast("মুছেছে")},err)}
+function saveSup(){db.collection("settings").doc("support").set({phone:$("sph").value.trim(),whatsapp:$("swa").value.trim(),fb:$("sfb").value.trim(),hours:$("shr").value.trim(),note:$("snt").value.trim()}).then(function(){toast("সেভ হয়েছে ✓")},err)}
 function saveDel(){var v=function(i){var n=parseInt($(i).value,10);return isNaN(n)||n<0?0:n};db.collection("settings").doc("delivery").set({dhaka:v("dd"),outside:v("do"),freeAbove:v("df")}).then(function(){toast("চার্জ সেভ হয়েছে ✓")},err)}
 function savePay(){db.collection("settings").doc("payment").set({bkash:$("pbk").value.trim(),nagad:$("png").value.trim()}).then(function(){toast("নম্বর সেভ হয়েছে ✓")},err)}
 var curSlides=[],pendSlide="";
