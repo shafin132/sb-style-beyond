@@ -66,6 +66,7 @@ class Api {
   }
 
   static Future<Map<String, dynamic>?> banner() => _one('settings/banner');
+  static Future<Map<String, dynamic>?> banners() => _one('settings/banners');
   static Future<Map<String, dynamic>?> delivery() => _one('settings/delivery');
   static Future<Map<String, dynamic>?> resellerSettings() => _one('settings/reseller');
 

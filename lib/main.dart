@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Directory, File;
 
@@ -157,6 +158,7 @@ class Store extends ChangeNotifier {
   List<Product> items = sampleProducts;
   String bannerTitle = 'শীতের সেল! ২০% ছাড়';
   String bannerSub = 'প্রথম অর্ডারে কোড: WINTER20';
+  List<Map<String, String>> customSlides = [];
   bool loading = false;
   bool failed = false;
   int feeDhaka = 80, feeOutside = 80, freeAbove = 3000;
@@ -182,6 +184,19 @@ class Store extends ChangeNotifier {
         bannerTitle = (b['title'] ?? '') as String;
         bannerSub = (b['subtitle'] ?? '') as String;
       }
+      try {
+        final bs = await Api.banners();
+        final l = (bs?['slides'] as List?) ?? [];
+        customSlides = [
+          for (final s in l)
+            if (s is Map)
+              {
+                'title': (s['title'] ?? '').toString(),
+                'sub': (s['sub'] ?? '').toString(),
+                'image': (s['image'] ?? '').toString(),
+              }
+        ];
+      } catch (_) {}
     } catch (_) {
       failed = true;
       items = [];
@@ -425,21 +440,7 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ),
-      SliverToBoxAdapter(
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            gradient: const LinearGradient(colors: [kInk, Color(0xFF4A3B24)]),
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(store.bannerTitle, style: const TextStyle(color: kLogoGold, fontSize: 22, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            Text(store.bannerSub, style: const TextStyle(color: Colors.white)),
-          ]),
-        ),
-      ),
+      const SliverToBoxAdapter(child: BannerCarousel()),
       SliverToBoxAdapter(
         child: SizedBox(
           height: 44,
@@ -493,6 +494,130 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
     ]);
+  }
+}
+
+const _slideColors = <List<Color>>[
+  [kInk, Color(0xFF4A3B24)],
+  [Color(0xFF8E1B2E), Color(0xFFD1495B)],
+  [Color(0xFF1F3A68), Color(0xFF3F72AF)],
+  [Color(0xFF1E5B3A), Color(0xFF4CAF7A)],
+  [Color(0xFF5B2A86), Color(0xFFA06CD5)],
+  [Color(0xFF9A6B1A), Color(0xFFE2B45A)],
+];
+
+/// হোমের অটো-স্লাইড অফার ব্যানার
+class BannerCarousel extends StatefulWidget {
+  const BannerCarousel({super.key});
+  @override
+  State<BannerCarousel> createState() => _BannerCarouselState();
+}
+
+class _BannerCarouselState extends State<BannerCarousel> {
+  final ctrl = PageController();
+  Timer? timer;
+  int page = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || !ctrl.hasClients) return;
+      final n = _slides().length;
+      if (n < 2) return;
+      ctrl.animateToPage((page + 1) % n, duration: const Duration(milliseconds: 500), curve: Curves.easeInOut);
+    });
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  List<Map<String, String>> _slides() {
+    if (store.customSlides.isNotEmpty) return store.customSlides;
+    return [
+      if (store.bannerTitle.isNotEmpty) {'title': store.bannerTitle, 'sub': store.bannerSub, 'image': ''},
+      if (store.freeAbove > 0)
+        {'title': 'ফ্রি ডেলিভারি 🚚', 'sub': '${money(store.freeAbove)} এর বেশি কিনলে ডেলিভারি চার্জ ফ্রি', 'image': ''},
+      {'title': 'ক্যাশ অন ডেলিভারি', 'sub': 'পণ্য হাতে পেয়ে টাকা দিন', 'image': ''},
+      {'title': 'রিসেলার হোন 🛍️', 'sub': 'মাত্র ৳৫০০ ফিতে নিজের ব্যবসা শুরু করুন', 'image': ''},
+      {'title': 'প্রিমিয়াম কোয়ালিটি', 'sub': '১০০% কটন, আরামদায়ক ও টেকসই', 'image': ''},
+      {'title': 'নতুন কালেকশন', 'sub': 'পোলো ও টি-শার্টের নতুন ডিজাইন দেখুন', 'image': ''},
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slides = _slides();
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+      height: 170,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(18)),
+      child: Stack(children: [
+        PageView.builder(
+          controller: ctrl,
+          itemCount: slides.length,
+          onPageChanged: (i) => setState(() => page = i),
+          itemBuilder: (_, i) {
+            final s = slides[i];
+            final img = s['image'] ?? '';
+            final title = s['title'] ?? '';
+            final sub = s['sub'] ?? '';
+            final texts = Column(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (title.isNotEmpty)
+                Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: kLogoGold, fontSize: 22, fontWeight: FontWeight.bold, height: 1.25)),
+              if (sub.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14)),
+              ],
+            ]);
+            if (img.isNotEmpty) {
+              return Stack(fit: StackFit.expand, children: [
+                picSrc(img, '', 0, BoxFit.cover),
+                if (title.isNotEmpty || sub.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 26),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87]),
+                    ),
+                    child: texts,
+                  ),
+              ]);
+            }
+            return Container(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
+              decoration: BoxDecoration(gradient: LinearGradient(colors: _slideColors[i % _slideColors.length])),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: kLogoGold, fontSize: 24, fontWeight: FontWeight.bold, height: 1.25)),
+                if (sub.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(sub, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 15)),
+                ],
+              ]),
+            );
+          },
+        ),
+        Positioned(
+          bottom: 8,
+          left: 0,
+          right: 0,
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            for (var i = 0; i < slides.length; i++)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                width: i == page ? 18 : 7,
+                height: 7,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), color: i == page ? kLogoGold : Colors.white54),
+              ),
+          ]),
+        ),
+      ]),
+    );
   }
 }
 
