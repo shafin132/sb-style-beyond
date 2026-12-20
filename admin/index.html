@@ -213,6 +213,7 @@ function editProd(id){
   +'<label>নাম</label><input id="pn" value="'+esc(p.name)+'">'
   +'<div class="row"><div><label>ক্যাটাগরি</label><select id="pc">'+CATS.map(function(c){return '<option'+(c===p.cat?" selected":"")+'>'+c+'</option>'}).join("")+'</select></div><div><label>দাম (৳)</label><input id="pp" type="number" inputmode="numeric" value="'+esc(p.price)+'"></div></div>'
   +'<div class="row"><div><label>ইমোজি (ছবি না থাকলে)</label><input id="pe" value="'+esc(p.emoji)+'"></div><div><label>ব্যাকগ্রাউন্ড রং</label><input id="pb" type="color" value="'+esc(p.bg||"#fde8d7")+'" style="padding:3px;height:44px"></div></div>'
+  +'<div class="row"><div><label>⚡ অফার দাম (৳) — ফ্ল্যাশ সেল</label><input id="psp" type="number" inputmode="numeric" value="'+esc(p.salePrice||"")+'" placeholder="ফাঁকা = অফার নেই"></div><div><label>অফার শেষ হবে</label><input id="pse" type="datetime-local" value="'+esc(p.saleEnd&&p.saleEnd.toDate?new Date(p.saleEnd.toDate().getTime()-p.saleEnd.toDate().getTimezoneOffset()*60000).toISOString().slice(0,16):"")+'"></div></div>'
   +'<label>রিসেলার দাম (৳) — ফাঁকা রাখলে রিসেলারদের কাছে দেখাবে না</label><input id="pw" type="number" inputmode="numeric" value="'+(id&&S.wholesale[id]!==undefined?esc(S.wholesale[id]):"")+'">'
   +'<label>পণ্যের ছবি (সর্বোচ্চ ১০টি, প্রথমটি মূল ছবি)</label>'
   +'<div id="pv" class="pvrow"></div>'
@@ -266,6 +267,9 @@ function saveProd(id){
   SZ.forEach(function(z){if($("zc_"+z).checked){var n=parseInt($("zn_"+z).value,10);if(isNaN(n)||n<0){bad=true}else stock[z]=n}});
   if(bad){toast("টিক দেওয়া সাইজের স্টক সংখ্যা দিন");return}
   var d={name:$("pn").value.trim(),cat:$("pc").value,price:parseInt($("pp").value,10)||0,emoji:$("pe").value||"👕",bg:$("pb").value,images:curImgs.slice(),image:curImgs[0]||"",colors:curCols.slice(),stock:stock,desc:$("pd").value.trim(),active:$("pa").checked};
+  var sp=parseInt($("psp").value,10),se=$("pse").value;
+  if(sp>0&&se){if(sp>=d.price){toast("অফার দাম আসল দামের চেয়ে কম হতে হবে");return}d.salePrice=sp;d.saleEnd=firebase.firestore.Timestamp.fromDate(new Date(se))}
+  else if(id){d.salePrice=firebase.firestore.FieldValue.delete();d.saleEnd=firebase.firestore.FieldValue.delete()}
   if(!d.name||d.price<=0){toast("নাম ও সঠিক দাম দিন");return}
   if(JSON.stringify(d.images).length>900000){toast("ছবিগুলো বেশি বড়, কম ছবি দিন");return}
   var wp=parseInt($("pw").value,10),dr=id?db.collection("products").doc(id):db.collection("products").doc();

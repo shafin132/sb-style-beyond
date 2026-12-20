@@ -91,8 +91,12 @@ class Product {
   final Color bg;
   final Map<String, int> stock;
   final List<String> colors;
+  final int oldPrice; // অফার চলাকালে আসল দাম (০ = অফার নেই)
+  final DateTime? saleEnd;
   const Product(this.id, this.name, this.cat, this.price, this.emoji, this.bg, this.desc,
-      [this.image = '', this.stock = const {}, this.colors = const []]);
+      [this.image = '', this.stock = const {}, this.colors = const [], this.oldPrice = 0, this.saleEnd]);
+
+  bool get onSale => oldPrice > 0 && saleEnd != null && saleEnd!.isAfter(DateTime.now());
 
   /// অ্যাডমিনের দেওয়া রং ("নাম|#hex"); না থাকলে ডিফল্ট রং
   Map<String, Color> get colorMap {
@@ -107,18 +111,26 @@ class Product {
   /// স্টক দেওয়া থাকলে শুধু সেই সাইজগুলো, না থাকলে সব সাইজ
   List<String> get sizeList => stock.isEmpty ? sizes : allSizes.where(stock.containsKey).toList();
 
-  factory Product.fromMap(Map<String, dynamic> m) => Product(
-        m['id'] as String,
-        (m['name'] ?? '') as String,
-        (m['cat'] ?? 'পুরুষ') as String,
-        ((m['price'] ?? 0) as num).toInt(),
-        (m['emoji'] ?? '👕') as String,
-        parseColor(m['bg']),
-        (m['desc'] ?? '') as String,
-        (m['image'] ?? '') as String,
-        stockOf(m['stock']),
-        m['colors'] is List ? (m['colors'] as List).map((e) => e.toString()).toList() : const <String>[],
-      );
+  factory Product.fromMap(Map<String, dynamic> m) {
+    final base = ((m['price'] ?? 0) as num).toInt();
+    final sp = ((m['salePrice'] ?? 0) as num).toInt();
+    final se = DateTime.tryParse((m['saleEnd'] ?? '').toString())?.toLocal();
+    final sale = sp > 0 && sp < base && se != null && se.isAfter(DateTime.now());
+    return Product(
+      m['id'] as String,
+      (m['name'] ?? '') as String,
+      (m['cat'] ?? 'পুরুষ') as String,
+      sale ? sp : base,
+      (m['emoji'] ?? '👕') as String,
+      parseColor(m['bg']),
+      (m['desc'] ?? '') as String,
+      (m['image'] ?? '') as String,
+      stockOf(m['stock']),
+      m['colors'] is List ? (m['colors'] as List).map((e) => e.toString()).toList() : const <String>[],
+      sale ? base : 0,
+      sale ? se : null,
+    );
+  }
 }
 
 Map<String, int> stockOf(dynamic s) =>
@@ -404,6 +416,146 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   String cat = 'সব';
   String q = '';
+  String sort = 'new';
+  int? minP, maxP;
+  Set<String> sizeSel = {}, colorSel = {};
+  bool onlySale = false, inStockOnly = false;
+
+  int get filterCount =>
+      (sort != 'new' ? 1 : 0) + (minP != null || maxP != null ? 1 : 0) + (sizeSel.isNotEmpty ? 1 : 0) +
+      (colorSel.isNotEmpty ? 1 : 0) + (onlySale ? 1 : 0) + (inStockOnly ? 1 : 0);
+
+  List<Product> _filtered() {
+    final ql = q.toLowerCase();
+    var l = store.items.where((p) {
+      if (cat != 'সব' && p.cat != cat) return false;
+      if (ql.isNotEmpty && !p.name.toLowerCase().contains(ql) && !p.desc.toLowerCase().contains(ql)) return false;
+      if (minP != null && p.price < minP!) return false;
+      if (maxP != null && p.price > maxP!) return false;
+      if (onlySale && !p.onSale) return false;
+      if (sizeSel.isNotEmpty && !p.sizeList.any((s) => sizeSel.contains(s) && (p.stock[s] ?? 1) > 0)) return false;
+      if (colorSel.isNotEmpty && !p.colorMap.keys.any(colorSel.contains)) return false;
+      if (inStockOnly && p.stock.isNotEmpty && !p.stock.values.any((v) => v > 0)) return false;
+      return true;
+    }).toList();
+    if (sort == 'low') l.sort((a, b) => a.price.compareTo(b.price));
+    if (sort == 'high') l.sort((a, b) => b.price.compareTo(a.price));
+    return l;
+  }
+
+  Future<void> _openFilter() async {
+    final top = store.items.fold<int>(0, (a, p) => p.price > a ? p.price : a);
+    final maxLimit = (top < 500 ? 500 : ((top + 99) ~/ 100) * 100).toDouble();
+    var s = sort, on = onlySale, st = inStockOnly;
+    var range = RangeValues((minP ?? 0).toDouble(), (maxP ?? maxLimit.toInt()).toDouble().clamp(0, maxLimit));
+    final sz = {...sizeSel}, cl = {...colorSel};
+    final allColors = <String, Color>{};
+    for (final p in store.items) {
+      allColors.addAll(p.colorMap);
+    }
+    final res = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kBg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+            child: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                const Text('ফিল্টার ও সাজানো', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                const SizedBox(height: 12),
+                const Text('সাজান', style: TextStyle(fontWeight: FontWeight.bold)),
+                Wrap(spacing: 8, children: [
+                  for (final e in {'new': 'নতুন আগে', 'low': 'দাম কম → বেশি', 'high': 'দাম বেশি → কম'}.entries)
+                    ChoiceChip(label: Text(e.value), selected: s == e.key, showCheckmark: false, onSelected: (_) => setS(() => s = e.key)),
+                ]),
+                const SizedBox(height: 12),
+                Text('দাম: ${money(range.start.round())} – ${money(range.end.round())}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                RangeSlider(
+                  values: range,
+                  min: 0,
+                  max: maxLimit,
+                  divisions: (maxLimit / 50).round(),
+                  onChanged: (v) => setS(() => range = v),
+                ),
+                const Text('সাইজ', style: TextStyle(fontWeight: FontWeight.bold)),
+                Wrap(spacing: 8, children: [
+                  for (final z in allSizes)
+                    FilterChip(
+                      label: Text(z),
+                      selected: sz.contains(z),
+                      showCheckmark: false,
+                      onSelected: (v) => setS(() => v ? sz.add(z) : sz.remove(z)),
+                    ),
+                ]),
+                const SizedBox(height: 12),
+                const Text('রং', style: TextStyle(fontWeight: FontWeight.bold)),
+                Wrap(spacing: 8, children: [
+                  for (final e in allColors.entries)
+                    FilterChip(
+                      avatar: CircleAvatar(backgroundColor: e.value, radius: 9),
+                      label: Text(e.key),
+                      selected: cl.contains(e.key),
+                      showCheckmark: false,
+                      onSelected: (v) => setS(() => v ? cl.add(e.key) : cl.remove(e.key)),
+                    ),
+                ]),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('শুধু অফারের পণ্য'),
+                  value: on,
+                  onChanged: (v) => setS(() => on = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('শুধু স্টকে আছে এমন'),
+                  value: st,
+                  onChanged: (v) => setS(() => st = v),
+                ),
+                const SizedBox(height: 6),
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                      onPressed: () {
+                        setState(() {
+                          sort = 'new';
+                          minP = maxP = null;
+                          sizeSel = {};
+                          colorSel = {};
+                          onlySale = inStockOnly = false;
+                        });
+                        Navigator.pop(ctx, false);
+                      },
+                      child: const Text('রিসেট'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('দেখান')),
+                  ),
+                ]),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (res == true) {
+      setState(() {
+        sort = s;
+        minP = range.start <= 0 ? null : range.start.round();
+        maxP = range.end >= maxLimit ? null : range.end.round();
+        sizeSel = sz;
+        colorSel = cl;
+        onlySale = on;
+        inStockOnly = st;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -412,7 +564,7 @@ class _HomePageState extends State<HomePage> {
       );
 
   Widget _content(BuildContext context) {
-    final list = store.items.where((p) => (cat == 'সব' || p.cat == cat) && p.name.contains(q)).toList();
+    final list = _filtered();
     return CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
       SliverToBoxAdapter(
         child: Padding(
@@ -430,16 +582,26 @@ class _HomePageState extends State<HomePage> {
       SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-          child: TextField(
-            onChanged: (v) => setState(() => q = v.trim()),
-            decoration: InputDecoration(
-              hintText: 'পোশাক খুঁজুন...',
-              prefixIcon: const Icon(Icons.search),
-              filled: true,
-              fillColor: Colors.white,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+          child: Row(children: [
+            Expanded(
+              child: TextField(
+                onChanged: (v) => setState(() => q = v.trim()),
+                decoration: InputDecoration(
+                  hintText: 'পোশাক খুঁজুন...',
+                  prefixIcon: const Icon(Icons.search),
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                ),
+              ),
             ),
-          ),
+            const SizedBox(width: 8),
+            IconButton.filled(
+              style: IconButton.styleFrom(backgroundColor: filterCount > 0 ? kInk : Colors.white, foregroundColor: filterCount > 0 ? Colors.white : kInk, minimumSize: const Size(52, 52)),
+              onPressed: _openFilter,
+              icon: Badge(label: Text(bn(filterCount)), isLabelVisible: filterCount > 0, child: const Icon(Icons.tune)),
+            ),
+          ]),
         ),
       ),
       const SliverToBoxAdapter(child: BannerCarousel()),
@@ -668,6 +830,16 @@ class ProductCard extends StatelessWidget {
                 ),
               ),
               Positioned(top: 4, right: 4, child: HeartButton(p.id)),
+              if (p.onSale)
+                Positioned(
+                  top: 8,
+                  left: 8,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(color: const Color(0xFFD32F2F), borderRadius: BorderRadius.circular(8)),
+                    child: Text('-${bn(((p.oldPrice - p.price) * 100 / p.oldPrice).round())}%', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                  ),
+                ),
             ]),
           ),
           Padding(
@@ -675,7 +847,13 @@ class ProductCard extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 4),
-              Text(money(p.price), style: const TextStyle(color: kGold, fontWeight: FontWeight.bold)),
+              Row(children: [
+                Text(money(p.price), style: const TextStyle(color: kGold, fontWeight: FontWeight.bold)),
+                if (p.onSale) ...[
+                  const SizedBox(width: 6),
+                  Text(money(p.oldPrice), style: const TextStyle(color: kMuted, fontSize: 12, decoration: TextDecoration.lineThrough)),
+                ],
+              ]),
             ]),
           ),
         ]),
@@ -753,7 +931,14 @@ class _ProductPageState extends State<ProductPage> {
         const SizedBox(height: 16),
         Text(p.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        Text(money(p.price), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: kGold)),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(money(p.price), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: kGold)),
+          if (p.onSale) ...[
+            const SizedBox(width: 10),
+            Text(money(p.oldPrice), style: const TextStyle(fontSize: 16, color: kMuted, decoration: TextDecoration.lineThrough)),
+          ],
+        ]),
+        if (p.onSale) SaleTimer(p.saleEnd!),
         const SizedBox(height: 8),
         Text(p.desc, style: const TextStyle(color: kMuted, height: 1.5)),
         const SizedBox(height: 16),
@@ -830,8 +1015,78 @@ class _ProductPageState extends State<ProductPage> {
         ),
         ChatButtons(p),
         ReviewsSection(p.id),
+        RelatedProducts(p),
       ]),
     );
+  }
+}
+
+/// অফার শেষ হওয়ার কাউন্টডাউন
+class SaleTimer extends StatefulWidget {
+  final DateTime end;
+  const SaleTimer(this.end, {super.key});
+  @override
+  State<SaleTimer> createState() => _SaleTimerState();
+}
+
+class _SaleTimerState extends State<SaleTimer> {
+  Timer? t;
+  @override
+  void initState() {
+    super.initState();
+    t = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    t?.cancel();
+    super.dispose();
+  }
+
+  String two(int n) => bn(n.toString().padLeft(2, '0'));
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.end.difference(DateTime.now());
+    if (d.isNegative) return const Padding(padding: EdgeInsets.only(top: 6), child: Text('অফার শেষ', style: TextStyle(color: Color(0xFFB3261E))));
+    final days = d.inDays;
+    final txt = '${days > 0 ? '${bn(days)} দিন ' : ''}${two(d.inHours % 24)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(color: const Color(0xFFFDE8E8), borderRadius: BorderRadius.circular(12)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        const Text('⚡ ফ্ল্যাশ সেল শেষ হতে ', style: TextStyle(color: Color(0xFFB3261E), fontWeight: FontWeight.bold)),
+        Text(txt, style: const TextStyle(color: Color(0xFFB3261E), fontWeight: FontWeight.bold, fontSize: 16)),
+      ]),
+    );
+  }
+}
+
+/// একই ক্যাটাগরির আরও পণ্য
+class RelatedProducts extends StatelessWidget {
+  final Product p;
+  const RelatedProducts(this.p, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final l = store.items.where((x) => x.id != p.id && x.cat == p.cat).take(8).toList();
+    if (l.isEmpty) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('আরও দেখুন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+      const SizedBox(height: 10),
+      SizedBox(
+        height: 210,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: l.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 12),
+          itemBuilder: (_, i) => SizedBox(width: 150, child: ProductCard(l[i])),
+        ),
+      ),
+      const SizedBox(height: 20),
+    ]);
   }
 }
 
