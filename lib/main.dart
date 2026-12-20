@@ -2710,22 +2710,64 @@ class _ResellerApplyState extends State<ResellerApply> {
       key: form,
       child: ListView(padding: const EdgeInsets.all(16), children: [
         Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: const Color(0xFFFBF5E9), borderRadius: BorderRadius.circular(16)),
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF1E1B18), Color(0xFF3A2C14)]),
+            borderRadius: BorderRadius.circular(20),
+          ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('রিসেলার হোন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-            const SizedBox(height: 8),
-            Text(
-              '• একবারের ফি মাত্র ${money(fee)}\n'
-              '• সব পণ্যের ছবি ও বিবরণ পাবেন, ফেসবুক বা অন্য জায়গায় বিক্রি করতে পারবেন\n'
-              '• প্রতিটা পণ্যের জন্য আলাদা রিসেলার দাম থাকবে\n'
-              '• নিজের ইচ্ছামতো দামে বিক্রি করুন, লাভ আপনার\n'
-              '• ডেলিভারি আমরা দেব',
-              style: const TextStyle(height: 1.7),
+            const Text('🛍️ রিসেলার হোন', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 22)),
+            const SizedBox(height: 6),
+            const Text('পুঁজি ছাড়াই নিজের ব্যবসা শুরু করুন। আমরা দিই পণ্য ও ডেলিভারি, লাভ আপনার।',
+                style: TextStyle(color: Color(0xFFE9D7B0), height: 1.5)),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(color: const Color(0xFFD9A94B), borderRadius: BorderRadius.circular(20)),
+              child: Text('একবারের ফি মাত্র ${money(fee)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E1B18))),
             ),
           ]),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final e in const [
+            ['1', 'আবেদন', 'ফি পাঠিয়ে ফর্ম পূরণ'],
+            ['2', 'অনুমোদন', 'আমরা যাচাই করব'],
+            ['3', 'বিক্রি শুরু', 'নিজের দামে বিক্রি'],
+          ])
+            Expanded(
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                child: Column(children: [
+                  CircleAvatar(radius: 13, backgroundColor: kGold, child: Text(e[0], style: const TextStyle(color: Colors.white, fontSize: 13))),
+                  const SizedBox(height: 6),
+                  Text(e[1], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  Text(e[2], textAlign: TextAlign.center, style: const TextStyle(color: kMuted, fontSize: 11.5, height: 1.3)),
+                ]),
+              ),
+            ),
+        ]),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: const Color(0xFFFBF5E9), borderRadius: BorderRadius.circular(16)),
+          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('✅ কেন রিসেলার হবেন', style: TextStyle(fontWeight: FontWeight.bold)),
+            SizedBox(height: 8),
+            Text(
+              '📸 সব পণ্যের ছবি ও বিবরণ পাবেন, ফেসবুকে বা যেখানে খুশি বিক্রি করুন\n'
+              '💰 প্রতিটা পণ্যের আলাদা রিসেলার দাম, নিজের ইচ্ছামতো দামে বেচুন, লাভ আপনার\n'
+              '🚚 প্যাকিং ও ডেলিভারি আমরা করব\n'
+              '📊 নিজের বিক্রি ও লাভ অ্যাপেই দেখুন',
+              style: TextStyle(height: 1.8),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 18),
+        const Text('আপনার তথ্য', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 8),
         TextFormField(controller: nameC, decoration: _deco('আপনার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? 'নাম দিন' : null),
         const SizedBox(height: 10),
         TextFormField(
@@ -2738,7 +2780,7 @@ class _ResellerApplyState extends State<ResellerApply> {
         if (methods.isEmpty)
           const Text('ফি নেওয়ার নম্বর এখনো দেওয়া হয়নি। একটু পরে আবার চেষ্টা করুন বা সাপোর্টে যোগাযোগ করুন।', style: TextStyle(color: kMuted))
         else ...[
-          const Text('ফি পাঠান', style: TextStyle(fontWeight: FontWeight.bold)),
+          const Text('ফি পাঠান', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
             for (final m in methods) ChoiceChip(label: Text(m), selected: pay == m, onSelected: (_) => setState(() => pay = m)),
@@ -2773,6 +2815,37 @@ class _ResellerApplyState extends State<ResellerApply> {
                 : const Text('আবেদন পাঠান'),
           ),
         ],
+        const SizedBox(height: 18),
+        const Text('❓ সাধারণ প্রশ্ন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 6),
+        for (final q in const [
+          ['ফি কি ফেরত পাওয়া যাবে?', 'না, এটা একবারের রেজিস্ট্রেশন ফি। এরপর কোনো মাসিক খরচ নেই।'],
+          ['অনুমোদন পেতে কতক্ষণ লাগে?', 'সাধারণত কয়েক ঘণ্টার মধ্যে। অনুমোদন হলে এই পাতাতেই রিসেলার পণ্য খুলে যাবে।'],
+          ['টাকা কীভাবে পাব?', 'ডেলিভারড অর্ডারের লাভ আমরা আপনাকে পরিশোধ করব, হিসাব অ্যাপে দেখতে পাবেন।'],
+        ])
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+            child: ExpansionTile(
+              shape: const Border(),
+              collapsedShape: const Border(),
+              title: Text(q[0], style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              children: [Text(q[1], style: const TextStyle(color: kMuted, height: 1.5))],
+            ),
+          ),
+        TextButton.icon(
+          onPressed: () async {
+            final sp = await Api.support().catchError((_) => null);
+            final n = '${sp?['whatsapp'] ?? ''}'.trim().isNotEmpty ? '${sp?['whatsapp']}' : '${sp?['phone'] ?? ''}';
+            if (n.isEmpty) return;
+            launchUrl(Uri.parse('https://wa.me/${waNumber(n)}?text=${Uri.encodeComponent('রিসেলার হওয়ার ব্যাপারে জানতে চাই')}'),
+                mode: LaunchMode.externalApplication);
+          },
+          icon: const Icon(Icons.chat),
+          label: const Text('প্রশ্ন আছে? WhatsApp-এ জিজ্ঞেস করুন'),
+        ),
       ]),
     );
   }
