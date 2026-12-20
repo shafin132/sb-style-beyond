@@ -135,10 +135,6 @@ class Api {
   /// টেলিগ্রামে নতুন অর্ডারের খবর (অ্যাডমিন প্যানেলে টোকেন ও চ্যাট আইডি দেওয়া থাকলে)
   static Future<void> notifyOrder(Map<String, dynamic> o) async {
     try {
-      final t = await _one('settings/telegram');
-      final tok = (t?['token'] ?? '').toString().trim();
-      final chat = (t?['chat'] ?? '').toString().trim();
-      if (tok.isEmpty || chat.isEmpty) return;
       final c = (o['customer'] as Map?) ?? {};
       final items = ((o['items'] as List?) ?? [])
           .map((i) => '• ${i['name']} (${i['size']}, ${i['color']}) x${i['qty']}')
@@ -146,10 +142,65 @@ class Api {
       final res = o['reseller'] is Map ? '\n🛍️ রিসেলার: ${(o['reseller'] as Map)['name']}' : '';
       final text = '🛒 নতুন অর্ডার!$res\n👤 ${c['name']}\n📞 ${c['phone']}\n📍 ${c['address']} (${c['area'] ?? ''})\n$items\n💰 মোট: ৳${o['total']}\n💳 ${o['payment']}'
           '${o['trxId'] != null ? '\nTrxID: ${o['trxId']}' : ''}';
+      await tg(text);
+    } catch (_) {}
+  }
+
+  static Future<void> tg(String text) async {
+    try {
+      final t = await _one('settings/telegram');
+      final tok = (t?['token'] ?? '').toString().trim();
+      final chat = (t?['chat'] ?? '').toString().trim();
+      if (tok.isEmpty || chat.isEmpty) return;
       await http
           .post(Uri.parse('https://api.telegram.org/bot$tok/sendMessage'), body: {'chat_id': chat, 'text': text})
           .timeout(_timeout);
     } catch (_) {}
+  }
+
+  static Future<Map<String, dynamic>?> loyalty() => _one('settings/loyalty');
+
+  // ---- ফেরত/বদল ----
+  static Future<bool> addReturn(String orderId, Map<String, dynamic> data, String token) async {
+    final body = jsonEncode({'fields': data.map((k, v) => MapEntry(k, _encode(v)))});
+    final r = await http
+        .post(Uri.parse('$_base/returns?documentId=$orderId&key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode == 409) return false;
+    if (r.statusCode != 200) throw Exception('return ${r.statusCode}');
+    return true;
+  }
+
+  static Future<Map<String, Map<String, dynamic>>> myReturns(String uid, String token) async {
+    final body = jsonEncode({
+      'structuredQuery': {
+        'from': [
+          {'collectionId': 'returns'}
+        ],
+        'where': {
+          'fieldFilter': {
+            'field': {'fieldPath': 'uid'},
+            'op': 'EQUAL',
+            'value': {'stringValue': uid}
+          }
+        },
+        'limit': 100
+      }
+    });
+    final r = await http
+        .post(Uri.parse('$_base:runQuery?key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('returns ${r.statusCode}');
+    final m = <String, Map<String, dynamic>>{};
+    for (final e in jsonDecode(r.body) as List) {
+      if (e is Map && e['document'] != null) {
+        final d = _doc(e['document']);
+        m[d['id'] as String] = d;
+      }
+    }
+    return m;
   }
 
   // ---- রিভিউ ----

@@ -1512,6 +1512,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
             'phone': phoneC.text.trim(),
             'address': addrC.text.trim(),
             'area': cart.dhaka ? 'ঢাকার ভেতরে' : 'ঢাকার বাইরে',
+            if ((await Birthday.load()).isNotEmpty) 'birthday': await Birthday.load(),
           },
           'items': [
             for (final i in cart.items)
@@ -1728,6 +1729,7 @@ class ProfilePage extends StatelessWidget {
             ),
           ),
         for (final e in <List<Object>>[
+          ['🎁 পয়েন্ট, রেফার ও জন্মদিন', const LoyaltyPage()],
           ['❤️ পছন্দের তালিকা', const WishlistPage()],
           ['📍 ঠিকানা', const AddressPage()],
           ['🔔 নোটিফিকেশন', const NotificationsPage()],
@@ -1935,11 +1937,83 @@ class MyOrdersPage extends StatefulWidget {
 
 class _MyOrdersPageState extends State<MyOrdersPage> {
   late Future<List<Map<String, dynamic>>> future = load();
+  Map<String, Map<String, dynamic>> rets = {};
 
   Future<List<Map<String, dynamic>>> load() async {
     final t = await auth.token();
     if (t == null) throw Exception('no token');
+    try {
+      rets = await Api.myReturns(auth.uid, t);
+    } catch (_) {}
     return Api.myOrders(auth.uid, t);
+  }
+
+  Future<void> askReturn(Map<String, dynamic> o) async {
+    String type = 'ফেরত';
+    final reasonC = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: const Text('ফেরত / বদলের আবেদন'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              for (final t in ['ফেরত', 'বদল'])
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(label: Text(t), selected: type == t, onSelected: (_) => set(() => type = t)),
+                ),
+            ]),
+            const SizedBox(height: 10),
+            TextField(
+              controller: reasonC,
+              maxLines: 3,
+              maxLength: 400,
+              decoration: const InputDecoration(hintText: 'কারণ লিখুন (যেমন: সাইজ ছোট হয়েছে)', border: OutlineInputBorder()),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('পাঠান')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final reason = reasonC.text.trim();
+    if (reason.isEmpty) {
+      toastMsg('কারণ লিখুন');
+      return;
+    }
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('no token');
+      final c = (o['customer'] as Map?) ?? {};
+      final done = await Api.addReturn(o['id'].toString(), {
+        'orderId': o['id'].toString(),
+        'uid': auth.uid,
+        'type': type,
+        'reason': reason,
+        'name': '${c['name'] ?? auth.name}',
+        'phone': '${c['phone'] ?? ''}',
+        'status': 'নতুন',
+        'createdAt': DateTime.now(),
+      }, t);
+      toastMsg(done ? 'আবেদন পাঠানো হয়েছে ✓ আমরা যোগাযোগ করব' : 'এই অর্ডারে আগেই আবেদন করা হয়েছে');
+      if (done) {
+        Api.tg('↩️ $type আবেদন!\n👤 ${c['name'] ?? ''}\n📞 ${c['phone'] ?? ''}\nঅর্ডার: ${o['id']}\nকারণ: $reason');
+      }
+      setState(() => future = load());
+    } catch (_) {
+      toastMsg('পাঠানো যায়নি, আবার চেষ্টা করুন');
+    }
+  }
+
+  void toastMsg(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(m)));
   }
 
   String dateOf(dynamic v) {
@@ -2013,6 +2087,21 @@ class _MyOrdersPageState extends State<MyOrdersPage> {
                   if (o['trxId'] != null)
                     Text(o['paid'] == true ? '✅ পেমেন্ট যাচাই হয়েছে' : '⏳ পেমেন্ট যাচাই চলছে',
                         style: const TextStyle(color: kMuted, fontSize: 13)),
+                  if (rets[o['id']] != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text('↩️ ${rets[o['id']]!['type']} আবেদন: ${rets[o['id']]!['status']}',
+                          style: const TextStyle(color: kGold, fontWeight: FontWeight.bold)),
+                    )
+                  else if (o['status'] == 'ডেলিভারড')
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => askReturn(o),
+                        icon: const Icon(Icons.assignment_return_outlined, size: 18),
+                        label: const Text('ফেরত / বদলের আবেদন'),
+                      ),
+                    ),
                 ]),
               ),
           ]);
@@ -3043,4 +3132,156 @@ class _ResellerProductPageState extends State<ResellerProductPage> {
           Text(b, style: TextStyle(fontWeight: bold ? FontWeight.bold : null)),
         ]),
       );
+}
+
+
+// ---------- জন্মদিন ----------
+class Birthday {
+  static const _k = 'sb_bday'; // MM-DD
+  static Future<String> load() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      return sp.getString(_k) ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  static Future<void> save(String v) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString(_k, v);
+  }
+
+  static bool isToday(String v) {
+    final n = DateTime.now();
+    return v == '${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
+  }
+}
+
+// ---------- পয়েন্ট, রেফার, জন্মদিন ----------
+class LoyaltyPage extends StatefulWidget {
+  const LoyaltyPage({super.key});
+  @override
+  State<LoyaltyPage> createState() => _LoyaltyPageState();
+}
+
+class _LoyaltyPageState extends State<LoyaltyPage> {
+  bool loading = true;
+  int spent = 0, orders = 0;
+  Map<String, dynamic> cfg = {};
+  String bday = '', wa = '';
+
+  @override
+  void initState() {
+    super.initState();
+    init();
+  }
+
+  Future<void> init() async {
+    bday = await Birthday.load();
+    try {
+      cfg = (await Api.loyalty()) ?? {};
+      final sp = await Api.support();
+      wa = '${sp?['whatsapp'] ?? ''}'.trim().isNotEmpty ? '${sp?['whatsapp']}' : '${sp?['phone'] ?? ''}';
+    } catch (_) {}
+    try {
+      final t = await auth.token();
+      if (t != null) {
+        final list = await Api.myOrders(auth.uid, t);
+        for (final o in list.where((o) => o['status'] == 'ডেলিভারড')) {
+          spent += ((o['total'] ?? 0) as num).toInt();
+          orders++;
+        }
+      }
+    } catch (_) {}
+    if (mounted) setState(() => loading = false);
+  }
+
+  int get points => spent ~/ 100;
+  String get tier => points >= 500 ? '🥇 গোল্ড' : points >= 200 ? '🥈 সিলভার' : '🥉 ব্রোঞ্জ';
+
+  Future<void> pickBirthday() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: DateTime(2000, 1, 1),
+      firstDate: DateTime(1950),
+      lastDate: DateTime.now(),
+      helpText: 'আপনার জন্মতারিখ',
+    );
+    if (d == null) return;
+    final v = '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    await Birthday.save(v);
+    if (mounted) setState(() => bday = v);
+  }
+
+  Widget box(List<Widget> c) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: c),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final ref = (cfg['refCoupon'] ?? '').toString().trim();
+    final bc = (cfg['bdayCoupon'] ?? '').toString().trim();
+    final minRedeem = int.tryParse('${cfg['minRedeem'] ?? 100}') ?? 100;
+    return Scaffold(
+      appBar: AppBar(title: const Text('পয়েন্ট, রেফার ও জন্মদিন')),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(padding: const EdgeInsets.all(16), children: [
+              if (bc.isNotEmpty && Birthday.isToday(bday))
+                box([
+                  const Text('🎂 শুভ জন্মদিন!', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  const Text('আজ আপনার জন্য বিশেষ কুপন:'),
+                  const SizedBox(height: 6),
+                  SelectableText(bc, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: kGold)),
+                  const Text('চেকআউটে কুপন কোডের ঘরে বসান।', style: TextStyle(color: kMuted)),
+                ]),
+              box([
+                Text('$tier সদস্য', style: const TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                Text('${bn(points)} পয়েন্ট', style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: kGold)),
+                Text('ডেলিভারড ${bn(orders)}টি অর্ডার · মোট কেনা ${money(spent)}\n(প্রতি ৳১০০ কেনায় ১ পয়েন্ট)',
+                    style: const TextStyle(color: kMuted, height: 1.4)),
+                const SizedBox(height: 8),
+                Text('ব্রোঞ্জ → ২০০ পয়েন্টে সিলভার → ৫০০ পয়েন্টে গোল্ড', style: const TextStyle(color: kMuted, fontSize: 13)),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: points < minRedeem || wa.isEmpty
+                      ? null
+                      : () {
+                          final msg = 'আসসালামু আলাইকুম, আমি ${auth.name} (${auth.phone}). আমার $points পয়েন্ট আছে, কুপনে রূপান্তর করতে চাই।';
+                          launchUrl(Uri.parse('https://wa.me/${waNumber(wa)}?text=${Uri.encodeComponent(msg)}'),
+                              mode: LaunchMode.externalApplication);
+                        },
+                  child: Text(points < minRedeem ? '${bn(minRedeem)} পয়েন্ট হলে কুপন নেওয়া যাবে' : 'পয়েন্ট দিয়ে কুপন চান (WhatsApp)'),
+                ),
+              ]),
+              if (ref.isNotEmpty)
+                box([
+                  const Text('👥 বন্ধুকে রেফার করুন', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  Text('বন্ধুকে এই কুপন কোডটি দিন: $ref', style: const TextStyle(height: 1.4)),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: () => Share.share('SB Style Beyond-এ কেনাকাটায় ছাড় পেতে কুপন কোড $ref ব্যবহার করুন। অ্যাপ: $kApkUrl'),
+                    icon: const Icon(Icons.share),
+                    label: const Text('শেয়ার করুন'),
+                  ),
+                ]),
+              box([
+                const Text('🎂 জন্মদিনের কুপন', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                Text(bday.isEmpty ? 'জন্মতারিখ দিন, জন্মদিনে বিশেষ কুপন পাবেন।' : 'আপনার জন্মদিন: ${bn(int.parse(bday.substring(3)))}/${bn(int.parse(bday.substring(0, 2)))}',
+                    style: const TextStyle(height: 1.4)),
+                const SizedBox(height: 8),
+                OutlinedButton(onPressed: pickBirthday, child: Text(bday.isEmpty ? 'জন্মতারিখ দিন' : 'বদলান')),
+              ]),
+            ]),
+    );
+  }
 }

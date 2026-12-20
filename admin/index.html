@@ -118,6 +118,8 @@ function listen(){
   unsubs.push(db.collection("settings").doc("banners").onSnapshot(function(d){S.slides=d.exists?(d.data().slides||[]):[];curSlides=S.slides.map(function(s){return Object.assign({},s)});render()},err));
   unsubs.push(db.collection("settings").doc("telegram").onSnapshot(function(d){S.tg=d.exists?d.data():{};if(S.tab==="promo"&&!document.activeElement.id.match(/^tg/))render()},function(){}));
   unsubs.push(db.collection("reviews").orderBy("createdAt","desc").limit(30).onSnapshot(function(s){S.reviews=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="promo")render()},function(){}));
+  unsubs.push(db.collection("settings").doc("loyalty").onSnapshot(function(d){S.loy=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^ly/))render();else if(S.tab==="dash")render()},function(){}));
+  unsubs.push(db.collection("returns").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.returns=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("banner").onSnapshot(function(d){S.banner=d.exists?d.data():{};render()},err));
 }
 var baseTitle=document.title,unseen=0;
@@ -180,6 +182,7 @@ function dash(){
   +'<div class="card"><b>অর্ডারের অবস্থা</b>'+STATUS.map(function(k){return '<div class="pr"><div class="i">'+k+'</div><b>'+bn(st[k]||0)+'</b></div>'}).join("")+'</div>'
   +'<div class="card"><b>রিসেলারদের পরিশোধ বাকি লাভ</b><div class="stat" style="margin-top:8px"><b>'+money(owed)+'</b></div></div>'
   +'<button class="btn sec" style="width:100%;margin-bottom:12px" onclick="exportCsv()">📥 এই সময়ের অর্ডার CSV ডাউনলোড</button>'
+  +lowStockCard()+returnsCard()
   +'<div class="card"><b>পণ্য: '+bn(S.products.length)+' টি</b> · <span class="mut">মোট অর্ডার '+bn(S.orders.length)+'</span></div>';
 }
 function exportCsv(){
@@ -206,7 +209,7 @@ function orders(){
 function openOrder(id){
   var o=S.orders.filter(function(x){return x.id===id})[0];if(!o)return;var c=o.customer||{};
   mopen('<h3>অর্ডারের বিস্তারিত</h3>'
-  +'<p style="margin-top:8px"><b>'+esc(c.name)+'</b><br><a href="tel:'+esc(c.phone)+'">'+esc(c.phone)+'</a><br>'+esc(c.address)+'</p>'
+  +'<p style="margin-top:8px"><b>'+esc(c.name)+'</b><br><a href="tel:'+esc(c.phone)+'">'+esc(c.phone)+'</a><br>'+esc(c.address)+(c.birthday?'<br>🎂 জন্মদিন: '+bn(parseInt(String(c.birthday).slice(3),10))+'/'+bn(parseInt(String(c.birthday).slice(0,2),10)):'')+'</p>'
   +'<div style="margin:10px 0;font-size:14px">'+(o.items||[]).map(function(i){return esc(i.name)+' ('+esc(i.size)+', '+esc(i.color)+') × '+bn(i.qty)+' = '+money(i.price*i.qty)}).join("<br>")+'</div>'
   +(o.trxId?'<div class="card" style="margin:10px 0;background:#fbf5e9"><b>'+esc(o.payment)+' পেমেন্ট</b><br>TrxID: <b>'+esc(o.trxId)+'</b><br>প্রেরকের নম্বর: '+esc(o.payPhone||"-")+'<br>'+(o.paid?'<span style="color:green">✅ যাচাই হয়েছে</span>':'<button class="btn sm" style="margin-top:6px" onclick="markPaid(\''+id+'\',true)">পেমেন্ট এসেছে — যাচাই করুন</button>')+'</div>':'')+(o.reseller?'<div class="card" style="margin:10px 0;background:#eef6ee"><b>🛍️ রিসেলারের অর্ডার</b><br>'+esc(o.reseller.name)+' · <a href="tel:'+esc(o.reseller.phone)+'">'+esc(o.reseller.phone)+'</a><br>রিসেলার দাম মোট: '+money(o.wholesaleTotal||0)+' · রিসেলারের লাভ: <b>'+money(o.profit||0)+'</b><br>'+(o.status==="ডেলিভারড"?(o.profitPaid?'<span style="color:green">✅ লাভ পরিশোধ হয়েছে</span>':'<button class="btn sm" style="margin-top:6px" onclick="markProfitPaid(\''+id+'\',true)">লাভ পরিশোধ করেছি</button>'):'<span class="mut">ডেলিভারড হলে লাভ পরিশোধযোগ্য</span>')+'</div>':'')+'<div class="mut">সাবটোটাল '+money(o.subtotal||0)+' · ডেলিভারি '+money(o.delivery||0)+(o.discount?' · ছাড় −'+money(o.discount):'')+'</div><b>মোট '+money(o.total||0)+'</b> ('+esc(o.payment)+')'
   +'<label>কুরিয়ার</label><select id="cour"><option value="">— বাছুন —</option>'+COURIERS.map(function(s){return '<option'+(s===o.courier?" selected":"")+'>'+s+'</option>'}).join("")+'</select><label>ট্র্যাকিং / কনসাইনমেন্ট নম্বর (ক্রেতা অ্যাপে দেখবে)</label><input id="trk" value="'+esc(o.trackingId||"")+'">'
@@ -239,7 +242,9 @@ function setStatus(id){
     if(p&&p.stock&&p.stock[i.size]!==undefined){var k=p.id+"|"+i.size;acc[k]=(acc[k]||0)+sign*(i.qty||0)}});
     Object.keys(acc).forEach(function(k){var a=k.split("|"),u={};u["stock."+a[1]]=firebase.firestore.FieldValue.increment(acc[k]);b.update(db.collection("products").doc(a[0]),u)})}
   b.update(db.collection("orders").doc(id),up);
-  b.commit().then(function(){toast("স্ট্যাটাস আপডেট হয়েছে ✓");closeM()},err);
+  var lim=lowLimit(),warn=[];
+  if(sign<0)Object.keys(acc).forEach(function(k){var a=k.split("|"),p=S.products.filter(function(x){return x.id===a[0]})[0];if(p&&p.stock){var left=(p.stock[a[1]]||0)+acc[k];if(left<=lim)warn.push("• "+p.name+" ("+a[1]+"): "+(left<=0?"শেষ":left+" পিস বাকি"))}});
+  b.commit().then(function(){toast("স্ট্যাটাস আপডেট হয়েছে ✓");closeM();if(warn.length)tgSend("⚠️ স্টক কমে গেছে!\n"+warn.join("\n"))},err);
 }
 
 // ---------- পণ্য ----------
@@ -359,10 +364,49 @@ function promo(){
   +'<div class="card"><b>ডেলিভারি চার্জ</b><label>ঢাকার ভেতরে (৳)</label><input id="dd" type="number" inputmode="numeric" value="'+esc(dv.dhaka!==undefined?dv.dhaka:80)+'"><label>ঢাকার বাইরে (৳)</label><input id="do" type="number" inputmode="numeric" value="'+esc(dv.outside!==undefined?dv.outside:80)+'"><label>এত টাকার বেশি কিনলে ফ্রি (০ দিলে ফ্রি নেই)</label><input id="df" type="number" inputmode="numeric" value="'+esc(dv.freeAbove!==undefined?dv.freeAbove:3000)+'"><button class="btn" style="margin-top:12px" onclick="saveDel()">চার্জ সেভ</button></div>'
   +'<div class="card"><b>পেমেন্ট নম্বর (ক্রেতা এখানে টাকা পাঠাবে)</b><label>বিকাশ নম্বর</label><input id="pbk" inputmode="numeric" value="'+esc(py.bkash||"")+'" placeholder="01XXXXXXXXX"><label>নগদ নম্বর</label><input id="png" inputmode="numeric" value="'+esc(py.nagad||"")+'" placeholder="01XXXXXXXXX"><button class="btn" style="margin-top:12px" onclick="savePay()">নম্বর সেভ</button></div>'
   +slidesCard()
+  +loyaltyCard()
   +'<div class="card"><b>🔔 টেলিগ্রামে নতুন অর্ডারের খবর</b><p class="mut" style="margin:4px 0 8px">১) টেলিগ্রামে @BotFather খুলে /newbot দিয়ে বট বানান, টোকেন পাবেন। ২) নিজের বটে একটা মেসেজ দিন। ৩) @userinfobot থেকে নিজের Id নম্বর নিন। দুটো নিচে বসান। এরপর অর্ডার এলে প্যানেল বন্ধ থাকলেও ফোনে খবর আসবে।</p><label>বট টোকেন</label><input id="tgt" value="'+esc((S.tg||{}).token||"")+'" placeholder="123456:ABC-DEF..."><label>আপনার চ্যাট Id</label><input id="tgc" inputmode="numeric" value="'+esc((S.tg||{}).chat||"")+'" placeholder="123456789"><div class="row" style="margin-top:12px"><button class="btn" onclick="saveTg()">সেভ</button><button class="btn sec" onclick="testTg()">টেস্ট মেসেজ</button></div></div>'
   +'<div class="card"><b>⭐ সাম্প্রতিক রিভিউ</b>'+((S.reviews||[]).length?(S.reviews||[]).map(function(r){return '<div class="pr"><div class="i"><b>'+esc(r.name||"")+' · '+"★".repeat(r.rating||0)+'</b><small>'+esc(r.text||"(লেখা নেই)")+'</small></div><button class="btn red sm" onclick="delReview(\''+r.id+'\')">মুছুন</button></div>'}).join(""):'<p class="mut" style="margin-top:6px">এখনও কোনো রিভিউ নেই</p>')+'</div>'
   +'<div class="card"><b>কুপন</b>'+(S.coupons.length?S.coupons.map(function(c){return '<div class="pr"><div class="i"><b>'+esc(c.code)+'</b><small>'+bn(c.percent)+'% ছাড় · '+(c.active===false?"বন্ধ":"চালু")+'</small></div><button class="btn sec sm" onclick="togCoupon(\''+c.id+'\','+(c.active===false)+')">'+(c.active===false?"চালু করুন":"বন্ধ করুন")+'</button><button class="btn red sm" onclick="delCoupon(\''+c.id+'\')">মুছুন</button></div>'}).join(""):'<p class="mut" style="margin-top:6px">কোনো কুপন নেই</p>')
   +'<div class="row" style="margin-top:12px"><input id="cc" placeholder="কোড (যেমন WINTER20)"><input id="cp" type="number" inputmode="numeric" placeholder="ছাড় %"></div><button class="btn" style="margin-top:10px" onclick="addCoupon()">কুপন যোগ করুন</button></div>';
+}
+
+// ---------- স্টক সতর্কতা, ফেরত, লয়্যালটি ----------
+function lowLimit(){var n=parseInt((S.loy||{}).lowStock,10);return isNaN(n)?3:n}
+function lowItems(){
+  var lim=lowLimit(),out=[];
+  S.products.forEach(function(p){if(p.active===false||!p.stock)return;Object.keys(p.stock).forEach(function(z){var q=p.stock[z];if(typeof q==="number"&&q<=lim)out.push({n:p.name,z:z,q:q})})});
+  return out;
+}
+function lowStockCard(){
+  var l=lowItems();
+  return '<div class="card"><b>⚠️ স্টক কমে গেছে (≤ '+bn(lowLimit())+')</b>'+(l.length?l.map(function(x){return '<div class="pr"><div class="i">'+esc(x.n)+' · '+esc(x.z)+'</div><b style="color:'+(x.q<=0?"var(--red)":"inherit")+'">'+(x.q<=0?"শেষ":bn(x.q)+" পিস")+'</b></div>'}).join(""):'<p class="mut" style="margin-top:6px">সব ঠিক আছে ✓</p>')+'</div>';
+}
+function tgSend(text){
+  var t=S.tg||{};if(!t.token||!t.chat)return;
+  fetch("https://api.telegram.org/bot"+t.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"chat_id="+encodeURIComponent(t.chat)+"&text="+encodeURIComponent(text)}).catch(function(){});
+}
+function returnsCard(){
+  var r=S.returns||[];
+  return '<div class="card"><b>↩️ ফেরত / বদলের আবেদন</b>'+(r.length?r.map(function(x){
+    var done=x.status==="সম্পন্ন"||x.status==="বাতিল";
+    return '<div class="pr" style="align-items:flex-start"><div class="i"><b>'+esc(x.type)+'</b> · '+esc(x.name||"")+' · <a href="tel:'+esc(x.phone||"")+'">'+esc(x.phone||"")+'</a><small>'+esc(x.reason||"")+'<br>অর্ডার: '+esc(x.orderId)+' · অবস্থা: <b>'+esc(x.status)+'</b></small></div>'
+    +(done?'':'<div style="display:flex;flex-direction:column;gap:4px"><button class="btn sm" onclick="setRet(\''+x.id+'\',\'অনুমোদিত\')">অনুমোদন</button><button class="btn sec sm" onclick="setRet(\''+x.id+'\',\'সম্পন্ন\')">সম্পন্ন</button><button class="btn sec sm" onclick="setRet(\''+x.id+'\',\'বাতিল\')">বাতিল</button></div>')+'</div>'
+  }).join(""):'<p class="mut" style="margin-top:6px">কোনো আবেদন নেই</p>')+'</div>';
+}
+function setRet(id,st){db.collection("returns").doc(id).update({status:st}).then(function(){toast("আপডেট হয়েছে ✓")},err)}
+function loyaltyCard(){
+  var l=S.loy||{};
+  return '<div class="card"><b>🎁 পয়েন্ট, রেফার ও জন্মদিন</b><p class="mut" style="margin:4px 0 8px">আগে কুপন বিভাগে এই কোডগুলো তৈরি করুন, তারপর নাম এখানে লিখুন।</p>'
+  +'<label>রেফার কুপন কোড (বন্ধুদের শেয়ার করতে)</label><input id="lyr" value="'+esc(l.refCoupon||"")+'" placeholder="FRIEND10">'
+  +'<label>জন্মদিনের কুপন কোড</label><input id="lyb" value="'+esc(l.bdayCoupon||"")+'" placeholder="BDAY15">'
+  +'<label>কমপক্ষে কত পয়েন্টে কুপন নেওয়া যাবে</label><input id="lym" type="number" inputmode="numeric" value="'+esc(l.minRedeem!==undefined?l.minRedeem:100)+'">'
+  +'<label>স্টক কমে গেছে ধরার সংখ্যা (এর কম বা সমান হলে সতর্কতা)</label><input id="lyl" type="number" inputmode="numeric" value="'+esc(l.lowStock!==undefined?l.lowStock:3)+'">'
+  +'<button class="btn" style="margin-top:12px" onclick="saveLoy()">সেভ</button></div>';
+}
+function saveLoy(){
+  var n=function(i,d){var v=parseInt($(i).value,10);return isNaN(v)||v<0?d:v};
+  db.collection("settings").doc("loyalty").set({refCoupon:$("lyr").value.trim().toUpperCase().replace(/[^A-Z0-9]/g,""),bdayCoupon:$("lyb").value.trim().toUpperCase().replace(/[^A-Z0-9]/g,""),minRedeem:n("lym",100),lowStock:n("lyl",3)}).then(function(){toast("সেভ হয়েছে ✓")},err);
 }
 function saveTg(){db.collection("settings").doc("telegram").set({token:$("tgt").value.trim(),chat:$("tgc").value.trim()}).then(function(){toast("সেভ হয়েছে ✓")},err)}
 function testTg(){
