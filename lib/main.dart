@@ -1122,7 +1122,12 @@ class _ChatButtonsState extends State<ChatButtons> {
   Widget build(BuildContext context) {
     final wa = (info['whatsapp'] ?? '').toString().trim();
     var fb = (info['fb'] ?? '').toString().trim();
-    if (fb.contains('/')) fb = fb.split('/').where((e) => e.isNotEmpty).last;
+    final idm = RegExp(r'[?&]id=(\d+)').firstMatch(fb);
+    if (idm != null) {
+      fb = idm.group(1)!;
+    } else if (fb.contains('/')) {
+      fb = fb.split('?').first.split('/').where((e) => e.isNotEmpty).last;
+    }
     if (wa.isEmpty && fb.isEmpty) return const SizedBox.shrink();
     final p = widget.p;
     final msg = 'আসসালামু আলাইকুম, আমি এই পণ্যটি সম্পর্কে জানতে চাই: ${p.name} (${money(p.price)})';
