@@ -2812,7 +2812,7 @@ class _ResellerApplyState extends State<ResellerApply> {
             onPressed: sending ? null : submit,
             child: sending
                 ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                : const Text('আবেদন পাঠান'),
+                : const Text('Submit'),
           ),
         ],
         const SizedBox(height: 18),
