@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -1271,6 +1272,7 @@ class ProfilePage extends StatelessWidget {
           ['❤️ পছন্দের তালিকা', const WishlistPage()],
           ['📍 ঠিকানা', const AddressPage()],
           ['🔔 নোটিফিকেশন', const NotificationsPage()],
+          ['📲 অ্যাপ ডাউনলোড QR কোড', const ShareAppPage()],
           ['💬 সাহায্য ও সাপোর্ট', const SupportPage()],
         ])
           Card(
@@ -1766,6 +1768,51 @@ class _NotificationsPageState extends State<NotificationsPage> {
               ]);
             },
           ),
+      ]),
+    );
+  }
+}
+
+// ---------- অ্যাপ ডাউনলোড QR ----------
+const kApkUrl = 'https://github.com/shafin132/sb-style-beyond/releases/download/latest/app-release.apk';
+
+class ShareAppPage extends StatelessWidget {
+  const ShareAppPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('অ্যাপ ডাউনলোড QR কোড')),
+      body: ListView(padding: const EdgeInsets.all(20), children: [
+        const Text('বন্ধু বা ক্রেতাকে এই QR কোড স্ক্যান করতে বলুন, তাহলে SB Style Beyond অ্যাপ নামবে।',
+            textAlign: TextAlign.center, style: TextStyle(color: kMuted, height: 1.5)),
+        const SizedBox(height: 18),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+            child: QrImageView(data: kApkUrl, size: 230, backgroundColor: Colors.white),
+          ),
+        ),
+        const SizedBox(height: 10),
+        const Text('শুধু অ্যান্ড্রয়েড ফোনের জন্য', textAlign: TextAlign.center, style: TextStyle(color: kMuted, fontSize: 13)),
+        const SizedBox(height: 18),
+        FilledButton.icon(
+          icon: const Icon(Icons.share),
+          label: const Text('ডাউনলোড লিংক শেয়ার করুন'),
+          onPressed: () => Share.share('SB Style Beyond অ্যাপ ডাউনলোড করুন: $kApkUrl'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.copy),
+          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+          label: const Text('লিংক কপি করুন'),
+          onPressed: () {
+            Clipboard.setData(const ClipboardData(text: kApkUrl));
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(const SnackBar(content: Text('লিংক কপি হয়েছে ✓')));
+          },
+        ),
       ]),
     );
   }
