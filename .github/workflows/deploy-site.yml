@@ -61,6 +61,8 @@ jobs:
         run: |
           mkdir -p build/web/admin
           cp -r admin/. build/web/admin/
+          mkdir -p build/web/download
+          cp -r download/. build/web/download/
 
       - uses: actions/upload-pages-artifact@v3
         with:

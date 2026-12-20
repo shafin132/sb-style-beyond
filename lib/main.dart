@@ -1774,7 +1774,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
 }
 
 // ---------- অ্যাপ ডাউনলোড QR ----------
-const kApkUrl = 'https://github.com/shafin132/sb-style-beyond/releases/download/latest/app-release.apk';
+const kApkUrl = 'https://shafin132.github.io/sb-style-beyond/download/';
 
 class ShareAppPage extends StatelessWidget {
   const ShareAppPage({super.key});
