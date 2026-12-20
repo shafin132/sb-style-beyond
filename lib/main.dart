@@ -1983,6 +1983,28 @@ class _MyOrdersPageState extends State<MyOrdersPage> {
                   const SizedBox(height: 8),
                   Text('মোট ${money(((o['total'] ?? 0) as num).toInt())} · ${o['payment'] ?? ''}',
                       style: const TextStyle(fontWeight: FontWeight.bold, color: kGold)),
+                  if ((o['trackingId'] ?? '').toString().isNotEmpty || (o['courier'] ?? '').toString().isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(top: 8),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(color: const Color(0xFFFBF5E9), borderRadius: BorderRadius.circular(12)),
+                      child: Row(children: [
+                        Expanded(
+                          child: Text('🚚 ${o['courier'] ?? ''}${(o['trackingId'] ?? '').toString().isNotEmpty ? '\nট্র্যাকিং নম্বর: ${o['trackingId']}' : ''}',
+                              style: const TextStyle(height: 1.4)),
+                        ),
+                        if ((o['trackingId'] ?? '').toString().isNotEmpty)
+                          TextButton(
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(text: o['trackingId'].toString()));
+                              ScaffoldMessenger.of(context)
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(const SnackBar(content: Text('নম্বর কপি হয়েছে')));
+                            },
+                            child: const Text('কপি'),
+                          ),
+                      ]),
+                    ),
                   if (o['trxId'] != null)
                     Text(o['paid'] == true ? '✅ পেমেন্ট যাচাই হয়েছে' : '⏳ পেমেন্ট যাচাই চলছে',
                         style: const TextStyle(color: kMuted, fontSize: 13)),
