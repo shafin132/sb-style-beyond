@@ -21,6 +21,9 @@ h1{font-size:24px;margin:16px 0 4px}p{color:#7a7470;line-height:1.6;margin:6px 0
   <div class="logo">SB</div>
   <h1>Style Beyond</h1>
   <p>পোশাকের নতুন ঠিকানা। অ্যাপে কেনাকাটা আরও সহজ।</p>
+  <div id="inapp" class="card" style="display:none;background:#fff3cd;margin-bottom:14px"><b>⚠️ ডাউনলোড না হলে</b>
+    <p style="margin:6px 0 8px;font-size:14px">এই ব্রাউজারে (Facebook/Messenger/অ্যাপের ভেতরের ব্রাউজার) ডাউনলোড আটকে যায়। নিচের বাটনে লিংক কপি করে <b style="display:inline">Chrome</b>-এ পেস্ট করুন।</p>
+    <a class="btn s" href="#" onclick="cp();return false" style="margin:0">🔗 লিংক কপি করুন</a></div>
   <a class="btn" href="https://github.com/shafin132/sb-style-beyond/releases/download/latest/app-release.apk">📲 অ্যান্ড্রয়েড অ্যাপ ডাউনলোড করুন</a>
   <a class="btn s" href="../">🌐 অ্যাপ ছাড়াই ওয়েবে কিনুন</a>
   <div class="card">
@@ -34,5 +37,9 @@ h1{font-size:24px;margin:16px 0 4px}p{color:#7a7470;line-height:1.6;margin:6px 0
   </div>
   <p style="margin-top:18px;font-size:13px">শুধু অ্যান্ড্রয়েড ফোনের জন্য। আইফোনে ওয়েব দোকান ব্যবহার করুন।</p>
 </div>
-</body>
+<script>
+var u=location.href.split("#")[0];
+if(/FBAN|FBAV|Messenger|Instagram|Line|; wv\)|Telegram/i.test(navigator.userAgent))document.getElementById("inapp").style.display="block";
+function cp(){var d=function(){alert("লিংক কপি হয়েছে। এখন Chrome খুলে পেস্ট করুন।")};if(navigator.clipboard)navigator.clipboard.writeText(u).then(d,function(){prompt("কপি করুন",u)});else prompt("কপি করুন",u)}
+</script></body>
 </html>
