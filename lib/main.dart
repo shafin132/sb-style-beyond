@@ -21,6 +21,22 @@ Future<void> main() async {
   store.load();
   runApp(const SbApp());
   WidgetsBinding.instance.addPostFrameCallback((_) => checkUpdate());
+  WidgetsBinding.instance.addPostFrameCallback((_) => openSharedProduct());
+}
+
+const kShopUrl = 'https://shafin132.github.io/sb-style-beyond/';
+
+/// ওয়েবে ?p=<পণ্যের id> লিংক দিয়ে এলে সরাসরি ওই পণ্য খোলে
+Future<void> openSharedProduct() async {
+  if (!kIsWeb) return;
+  final id = Uri.base.queryParameters['p'];
+  if (id == null || id.isEmpty) return;
+  try {
+    final m = await Api.product(id);
+    if (m == null || m['active'] == false) return;
+    await Future.delayed(const Duration(milliseconds: 300));
+    navKey.currentState?.push(MaterialPageRoute(builder: (_) => ProductPage(Product.fromMap(m))));
+  } catch (_) {}
 }
 
 /// CI বিল্ডের নম্বর (--dart-define=BUILD_NUMBER=...)। নতুন APK বের হলে এটা বাড়ে।
@@ -899,7 +915,15 @@ class _ProductPageState extends State<ProductPage> {
     final p = widget.p;
     final left = size == null ? null : p.stock[size!];
     return Scaffold(
-      appBar: AppBar(actions: [HeartButton(p.id), const SizedBox(width: 8)]),
+      appBar: AppBar(actions: [
+        IconButton(
+          icon: const Icon(Icons.share_outlined),
+          tooltip: 'শেয়ার',
+          onPressed: () => Share.share('${p.name} — ${money(p.price)}\nSB Style Beyond-এ দেখুন: $kShopUrl?p=${p.id}'),
+        ),
+        HeartButton(p.id),
+        const SizedBox(width: 8),
+      ]),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Container(
           height: 300,
