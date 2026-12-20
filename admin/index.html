@@ -312,10 +312,12 @@ function saveSup(){db.collection("settings").doc("support").set({phone:$("sph").
 function saveDel(){var v=function(i){var n=parseInt($(i).value,10);return isNaN(n)||n<0?0:n};db.collection("settings").doc("delivery").set({dhaka:v("dd"),outside:v("do"),freeAbove:v("df")}).then(function(){toast("চার্জ সেভ হয়েছে ✓")},err)}
 function savePay(){db.collection("settings").doc("payment").set({bkash:$("pbk").value.trim(),nagad:$("png").value.trim()}).then(function(){toast("নম্বর সেভ হয়েছে ✓")},err)}
 var curSlides=[],pendSlide="";
+function linkName(l){if(l.indexOf("product:")===0){var p=S.products.filter(function(x){return x.id===l.slice(8)})[0];return "পণ্য: "+(p?p.name:"?")}if(l.indexOf("url:")===0)return l.slice(4);return l==="tab:reseller"?"রিসেলার পেজ":l}
 function slidesCard(){
   return '<div class="card"><b>হোমের অফার স্লাইড (অটো স্লাইড হবে)</b><p class="mut" style="margin:4px 0 8px">কিছু যোগ না করলে অ্যাপে ৫-৬টা ডিফল্ট অফার স্লাইড দেখাবে। এখানে যোগ করলে শুধু আপনারগুলো দেখাবে। সর্বোচ্চ ৮টি।</p>'
-  +(curSlides.length?curSlides.map(function(s,i){return '<div class="pr"><div class="th" style="background:#eee;width:84px;height:48px;border-radius:8px;overflow:hidden">'+(s.image?'<img src="'+esc(s.image)+'" style="width:100%;height:100%;object-fit:cover" alt="">':'')+'</div><div class="i"><b>'+esc(s.title||"(শিরোনাম নেই)")+'</b><small>'+esc(s.sub||"")+'</small></div><button class="btn red sm" onclick="rmSlide('+i+')">মুছুন</button></div>'}).join(""):'<p class="mut">কোনো নিজস্ব স্লাইড নেই</p>')
+  +(curSlides.length?curSlides.map(function(s,i){return '<div class="pr"><div class="th" style="background:#eee;width:84px;height:48px;border-radius:8px;overflow:hidden">'+(s.image?'<img src="'+esc(s.image)+'" style="width:100%;height:100%;object-fit:cover" alt="">':'')+'</div><div class="i"><b>'+esc(s.title||"(শিরোনাম নেই)")+'</b><small>'+esc(s.sub||"")+(s.link?' · 🔗 '+esc(linkName(s.link)):'')+'</small></div><button class="btn red sm" onclick="rmSlide('+i+')">মুছুন</button></div>'}).join(""):'<p class="mut">কোনো নিজস্ব স্লাইড নেই</p>')
   +'<label style="margin-top:10px">শিরোনাম</label><input id="slt" placeholder="শীতের ধামাকা ২০% ছাড়"><label>উপশিরোনাম / কুপন কোড</label><input id="sls" placeholder="কোড: SA20">'
+  +'<label>স্লাইডে চাপ দিলে কোথায় যাবে</label><select id="sll"><option value="">কোথাও না</option>'+S.products.map(function(p){return '<option value="product:'+esc(p.id)+'">পণ্য: '+esc(p.name)+'</option>'}).join("")+'<option value="tab:reseller">রিসেলার পেজ</option></select><input id="slu" placeholder="অথবা বাইরের লিংক (যেমন facebook.com/yourpage)" style="margin-top:6px">'
   +'<input id="slf" type="file" accept="image/*" style="display:none" onchange="pickSlide(this)"><div id="slp" class="mut" style="margin:6px 0">ছবি বাছা হয়নি (ছবি ছাড়া রঙিন স্লাইড হবে)</div>'
   +'<button type="button" class="btn sec" style="width:100%" onclick="$(\'slf\').click()">📷 স্লাইডের ছবি বাছুন (চওড়া ছবি ভালো)</button>'
   +'<div class="row" style="margin-top:10px"><button class="btn sec" onclick="addSlide()">+ স্লাইড যোগ</button><button class="btn" onclick="saveSlides()">সব সেভ করুন</button></div></div>';
@@ -325,7 +327,7 @@ function addSlide(){
   if(curSlides.length>=8){toast("সর্বোচ্চ ৮টি স্লাইড");return}
   var t=$("slt").value.trim(),s=$("sls").value.trim();
   if(!t&&!pendSlide){toast("শিরোনাম বা ছবি দিন");return}
-  curSlides.push({title:t,sub:s,image:pendSlide});pendSlide="";render();toast("যোগ হয়েছে, এবার \"সব সেভ করুন\" চাপুন");
+  var u=$("slu").value.trim(),lk=u?"url:"+u:$("sll").value;curSlides.push({title:t,sub:s,image:pendSlide,link:lk});pendSlide="";render();toast("যোগ হয়েছে, এবার \"সব সেভ করুন\" চাপুন");
 }
 function rmSlide(i){curSlides.splice(i,1);render()}
 function saveSlides(){

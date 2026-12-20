@@ -194,6 +194,7 @@ class Store extends ChangeNotifier {
                 'title': (s['title'] ?? '').toString(),
                 'sub': (s['sub'] ?? '').toString(),
                 'image': (s['image'] ?? '').toString(),
+                'link': (s['link'] ?? '').toString(),
               }
         ];
       } catch (_) {}
@@ -543,10 +544,28 @@ class _BannerCarouselState extends State<BannerCarousel> {
       if (store.freeAbove > 0)
         {'title': 'ফ্রি ডেলিভারি 🚚', 'sub': '${money(store.freeAbove)} এর বেশি কিনলে ডেলিভারি চার্জ ফ্রি', 'image': ''},
       {'title': 'ক্যাশ অন ডেলিভারি', 'sub': 'পণ্য হাতে পেয়ে টাকা দিন', 'image': ''},
-      {'title': 'রিসেলার হোন 🛍️', 'sub': 'মাত্র ৳৫০০ ফিতে নিজের ব্যবসা শুরু করুন', 'image': ''},
+      {'title': 'রিসেলার হোন 🛍️', 'sub': 'মাত্র ৳৫০০ ফিতে নিজের ব্যবসা শুরু করুন', 'image': '', 'link': 'tab:reseller'},
       {'title': 'প্রিমিয়াম কোয়ালিটি', 'sub': '১০০% কটন, আরামদায়ক ও টেকসই', 'image': ''},
       {'title': 'নতুন কালেকশন', 'sub': 'পোলো ও টি-শার্টের নতুন ডিজাইন দেখুন', 'image': ''},
     ];
+  }
+
+  void _open(String link) {
+    if (link.startsWith('product:')) {
+      final id = link.substring(8);
+      for (final p in store.items) {
+        if (p.id == id) {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => ProductPage(p)));
+          return;
+        }
+      }
+    } else if (link.startsWith('url:')) {
+      var u = link.substring(4).trim();
+      if (!u.startsWith('http')) u = 'https://$u';
+      launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication);
+    } else if (link == 'tab:reseller') {
+      tab.value = 2;
+    }
   }
 
   @override
@@ -562,8 +581,31 @@ class _BannerCarouselState extends State<BannerCarousel> {
           controller: ctrl,
           itemCount: slides.length,
           onPageChanged: (i) => setState(() => page = i),
-          itemBuilder: (_, i) {
-            final s = slides[i];
+          itemBuilder: (_, i) => GestureDetector(
+            onTap: (slides[i]['link'] ?? '').isEmpty ? null : () => _open(slides[i]['link']!),
+            child: _slide(slides[i], i),
+          ),
+        ),
+        Positioned(
+          bottom: 8,
+          left: 0,
+          right: 0,
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            for (var i = 0; i < slides.length; i++)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                width: i == page ? 18 : 7,
+                height: 7,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), color: i == page ? kLogoGold : Colors.white54),
+              ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _slide(Map<String, String> s, int i) {
             final img = s['image'] ?? '';
             final title = s['title'] ?? '';
             final sub = s['sub'] ?? '';
@@ -599,25 +641,6 @@ class _BannerCarouselState extends State<BannerCarousel> {
                 ],
               ]),
             );
-          },
-        ),
-        Positioned(
-          bottom: 8,
-          left: 0,
-          right: 0,
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            for (var i = 0; i < slides.length; i++)
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 250),
-                width: i == page ? 18 : 7,
-                height: 7,
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), color: i == page ? kLogoGold : Colors.white54),
-              ),
-          ]),
-        ),
-      ]),
-    );
   }
 }
 
