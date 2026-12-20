@@ -158,6 +158,7 @@ class Api {
     } catch (_) {}
   }
 
+  static Future<Map<String, dynamic>?> live() => _one('settings/live');
   static Future<Map<String, dynamic>?> loyalty() => _one('settings/loyalty');
 
   // ---- ফেরত/বদল ----

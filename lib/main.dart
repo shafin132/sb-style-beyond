@@ -620,6 +620,7 @@ class _HomePageState extends State<HomePage> {
           ]),
         ),
       ),
+      const SliverToBoxAdapter(child: LiveStrip()),
       const SliverToBoxAdapter(child: BannerCarousel()),
       SliverToBoxAdapter(
         child: SizedBox(
@@ -3306,6 +3307,54 @@ class _LoyaltyPageState extends State<LoyaltyPage> {
                 OutlinedButton(onPressed: pickBirthday, child: Text(bday.isEmpty ? 'জন্মতারিখ দিন' : 'বদলান')),
               ]),
             ]),
+    );
+  }
+}
+
+
+// ---------- ফেসবুক লাইভ স্ট্রিপ ----------
+class LiveStrip extends StatefulWidget {
+  const LiveStrip({super.key});
+  @override
+  State<LiveStrip> createState() => _LiveStripState();
+}
+
+class _LiveStripState extends State<LiveStrip> {
+  Map<String, dynamic>? d;
+
+  @override
+  void initState() {
+    super.initState();
+    Api.live().then((m) {
+      if (mounted) setState(() => d = m);
+    }).catchError((_) {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = d;
+    if (m == null || m['on'] != true) return const SizedBox.shrink();
+    final link = '${m['link'] ?? ''}'.trim();
+    final title = '${m['title'] ?? ''}'.trim();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: link.isEmpty ? null : () => launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(color: const Color(0xFFC62828), borderRadius: BorderRadius.circular(14)),
+          child: Row(children: [
+            const Icon(Icons.circle, color: Colors.white, size: 12),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(title.isEmpty ? 'লাইভ চলছে! এখনই দেখুন' : title,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            ),
+            if (link.isNotEmpty) const Text('দেখুন ›', style: TextStyle(color: Colors.white)),
+          ]),
+        ),
+      ),
     );
   }
 }
