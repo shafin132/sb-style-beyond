@@ -399,7 +399,7 @@ class Shell extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([tab, cart]),
       builder: (context, _) {
-        const pages = [HomePage(), CartPage(), ResellerPage(), ProfilePage()];
+        const pages = [HomePage(), CartPage(), ResellerPage(), RechargePage(), ProfilePage()];
         return Scaffold(
           body: SafeArea(child: pages[tab.value]),
           bottomNavigationBar: NavigationBar(
@@ -413,6 +413,7 @@ class Shell extends StatelessWidget {
                 label: 'কার্ট',
               ),
               const NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront), label: 'রিসেলার'),
+              const NavigationDestination(icon: Icon(Icons.phone_android_outlined), selectedIcon: Icon(Icons.phone_android), label: 'রিচার্জ'),
               const NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'প্রোফাইল'),
             ],
           ),
