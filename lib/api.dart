@@ -81,6 +81,18 @@ class Api {
 
   static Future<Map<String, dynamic>?> reseller(String uid, String token) => _get('resellers/$uid', token);
 
+  /// একই TrxID দ্বিতীয়বার ব্যবহার আটকাতে: আগে TrxID "দখল" করতে হয়। আগে নেওয়া থাকলে false।
+  static Future<bool> claimTrx(String trx, String uid, String token) async {
+    final body = jsonEncode({'fields': {'uid': _encode(uid)}});
+    final r = await http
+        .post(Uri.parse('$_base/usedTrx?documentId=$trx&key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode == 409 || r.statusCode == 403) return false;
+    if (r.statusCode != 200) throw Exception('claim ${r.statusCode}');
+    return true;
+  }
+
   static Future<void> applyReseller(String uid, Map<String, dynamic> data, String token) async {
     final body = jsonEncode({'fields': data.map((k, v) => MapEntry(k, _encode(v)))});
     final r = await http

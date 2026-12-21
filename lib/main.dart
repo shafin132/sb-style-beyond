@@ -2681,6 +2681,16 @@ class _ResellerApplyState extends State<ResellerApply> {
     try {
       final t = await auth.token();
       if (t == null) throw Exception('login');
+      final fresh = await Api.claimTrx(trxC.text.trim().toUpperCase(), auth.uid, t);
+      if (!fresh) {
+        if (mounted) {
+          setState(() {
+            sending = false;
+            error = 'এই TrxID আগে ব্যবহার করা হয়েছে। সঠিক TrxID দিন।';
+          });
+        }
+        return;
+      }
       await Api.applyReseller(auth.uid, {
         'uid': auth.uid,
         'name': nameC.text.trim(),
