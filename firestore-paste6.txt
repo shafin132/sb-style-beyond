@@ -1,0 +1,6 @@
+    match /resellers/{uid} {
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid','name','phone','email','payment','trxId','payPhone','fee','status','createdAt'])
+        && request.resource.data.status == 'approved'
+        && request.resource.data.uid == uid;
+    }

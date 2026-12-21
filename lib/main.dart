@@ -2690,9 +2690,10 @@ class _ResellerApplyState extends State<ResellerApply> {
         'trxId': trxC.text.trim().toUpperCase(),
         'payPhone': payPhoneC.text.trim(),
         'fee': fee,
-        'status': 'pending',
+        'status': 'approved',
         'createdAt': DateTime.now(),
       }, t);
+      Api.tg('🛍️ নতুন রিসেলার চালু হয়েছে!\n👤 ${nameC.text.trim()}\n📞 ${phoneC.text.trim()}\n$pay TrxID: ${trxC.text.trim().toUpperCase()}\nপ্রেরকের নম্বর: ${payPhoneC.text.trim()}\n(অ্যাডমিনে গিয়ে টাকা পেয়েছেন কিনা যাচাই করুন)');
       widget.onDone();
     } catch (_) {
       if (mounted) {
@@ -2732,7 +2733,7 @@ class _ResellerApplyState extends State<ResellerApply> {
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           for (final e in const [
             ['1', 'আবেদন', 'ফি পাঠিয়ে ফর্ম পূরণ'],
-            ['2', 'অনুমোদন', 'আমরা যাচাই করব'],
+            ['2', 'সঙ্গে সঙ্গে চালু', 'Submit করলেই অ্যাকাউন্ট সক্রিয়'],
             ['3', 'বিক্রি শুরু', 'নিজের দামে বিক্রি'],
           ])
             Expanded(
@@ -2820,7 +2821,7 @@ class _ResellerApplyState extends State<ResellerApply> {
         const SizedBox(height: 6),
         for (final q in const [
           ['ফি কি ফেরত পাওয়া যাবে?', 'না, এটা একবারের রেজিস্ট্রেশন ফি। এরপর কোনো মাসিক খরচ নেই।'],
-          ['অনুমোদন পেতে কতক্ষণ লাগে?', 'সাধারণত কয়েক ঘণ্টার মধ্যে। অনুমোদন হলে এই পাতাতেই রিসেলার পণ্য খুলে যাবে।'],
+          ['কখন চালু হবে?', 'Submit করার সঙ্গে সঙ্গেই অ্যাকাউন্ট চালু হয়ে যায়। আমরা পরে পেমেন্ট মিলিয়ে দেখি, ভুল বা ভুয়া হলে বন্ধ করে দেওয়া হয়।'],
           ['টাকা কীভাবে পাব?', 'ডেলিভারড অর্ডারের লাভ আমরা আপনাকে পরিশোধ করব, হিসাব অ্যাপে দেখতে পাবেন।'],
         ])
           Container(
