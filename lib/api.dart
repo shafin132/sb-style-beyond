@@ -177,6 +177,7 @@ class Api {
     } catch (_) {}
   }
 
+  static Future<Map<String, dynamic>?> rechargePacks() => _one('settings/packs');
   static Future<Map<String, dynamic>?> rechargeCfg() => _one('settings/recharge');
 
   static Future<void> addRecharge(Map<String, dynamic> data, String token) async {

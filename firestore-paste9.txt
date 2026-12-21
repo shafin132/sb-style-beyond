@@ -1,0 +1,10 @@
+    match /recharges/{rid} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid','name','operator','kind','number','amount','total','pack','payment','trxId','payPhone','status','createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'নতুন'
+        && request.resource.data.amount is int
+        && request.resource.data.amount >= 10 && request.resource.data.amount <= 5000
+        && request.resource.data.total is int
+        && request.resource.data.total >= request.resource.data.amount;
+    }

@@ -121,6 +121,7 @@ function listen(){
   unsubs.push(db.collection("settings").doc("live").onSnapshot(function(d){S.live=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^lv/))render()},function(){}));
   unsubs.push(db.collection("settings").doc("recharge").onSnapshot(function(d){S.rcfg=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^rc/))render()},function(){}));
   unsubs.push(db.collection("recharges").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.rech=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
+  unsubs.push(db.collection("settings").doc("packs").onSnapshot(function(d){S.packs=d.exists?(d.data().items||[]):[];if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^pk/))render()},function(){}));
   unsubs.push(db.collection("settings").doc("loyalty").onSnapshot(function(d){S.loy=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^ly/))render();else if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("returns").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.returns=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("banner").onSnapshot(function(d){S.banner=d.exists?d.data():{};render()},err));
@@ -471,7 +472,7 @@ function rechargeList(){
   var r=S.rech||[],nw=r.filter(function(x){return x.status==="নতুন"}).length;
   return '<div class="card"><b>📱 রিচার্জ অনুরোধ'+(nw?' ('+bn(nw)+' নতুন)':'')+'</b>'+(r.length?r.slice(0,15).map(function(x){
     var done=x.status!=="নতুন";
-    return '<div class="pr" style="align-items:flex-start"><div class="i"><b>'+esc(x.operator)+' ('+esc(x.kind||"")+')</b> · <a href="tel:'+esc(x.number)+'">'+esc(x.number)+'</a> · <b style="color:var(--acc)">'+money(x.amount||0)+'</b><small>'+esc(x.payment)+' TrxID: <b>'+esc(x.trxId)+'</b> · প্রেরক '+esc(x.payPhone||"")+'<br>'+esc(x.name||"")+' · অবস্থা: <b>'+esc(x.status)+'</b></small></div>'
+    return '<div class="pr" style="align-items:flex-start"><div class="i"><b>'+esc(x.operator)+' ('+esc(x.kind||"")+')</b> · <a href="tel:'+esc(x.number)+'">'+esc(x.number)+'</a> · <b style="color:var(--acc)">'+money(x.amount||0)+'</b>'+(x.pack?' · 🌐 '+esc(x.pack):'')+'<small>'+(x.total&&x.total!==x.amount?'ক্রেতা পাঠিয়েছে '+money(x.total)+' · ':'')+'+esc(x.payment)+' TrxID: <b>'+esc(x.trxId)+'</b> · প্রেরক '+esc(x.payPhone||"")+'<br>'+esc(x.name||"")+' · অবস্থা: <b>'+esc(x.status)+'</b></small></div>'
     +(done?'':'<div style="display:flex;flex-direction:column;gap:4px"><button class="btn sm" onclick="setRech(\''+x.id+'\',\'সম্পন্ন\')">সম্পন্ন</button><button class="btn red sm" onclick="setRech(\''+x.id+'\',\'বাতিল\')">বাতিল</button></div>')+'</div>'
   }).join(""):'<p class="mut" style="margin-top:6px">কোনো অনুরোধ নেই</p>')+'</div>';
 }
@@ -479,11 +480,25 @@ function setRech(id,st){db.collection("recharges").doc(id).update({status:st}).t
 function rechargeCfgCard(){
   var c=S.rcfg||{};
   return '<div class="card"><b>📱 মোবাইল রিচার্জ সেবা</b><p class="mut" style="margin:4px 0 8px">নতুন অনুরোধ টেলিগ্রামে আসবে। আপনি নিজের ফোন থেকে রিচার্জ করে এখানে "সম্পন্ন" দেবেন।</p>'
+   +'<label>সার্ভিস চার্জ/কমিশন (%) — ক্রেতা এই % বেশি পাঠাবে</label><input id="rcf" type="number" inputmode="decimal" value="'+esc(c.feePct!==undefined?c.feePct:0)+'">'
   +'<label>ক্রেতাকে দেখানোর নোট (ঐচ্ছিক)</label><input id="rcn" value="'+esc(c.note||"")+'" placeholder="যেমন: সকাল ১০টা – রাত ১০টা চালু">'
   +'<div class="row" style="margin-top:12px"><button class="btn" onclick="saveRech(true)">সেবা চালু</button><button class="btn sec" onclick="saveRech(false)">সেবা বন্ধ</button></div>'
-  +'<p class="mut" style="margin-top:8px">এখন: '+(c.on===false?'<b style="color:var(--red)">বন্ধ</b>':'চালু')+'</p></div>';
+  +'<p class="mut" style="margin-top:8px">এখন: '+(c.on===false?'<b style="color:var(--red)">বন্ধ</b>':'চালু')+'</p></div>'+packsCard();
 }
-function saveRech(on){db.collection("settings").doc("recharge").set({on:on,note:$("rcn").value.trim()}).then(function(){toast(on?"চালু ✓":"বন্ধ করা হয়েছে")},err)}
+function saveRech(on){db.collection("settings").doc("recharge").set({on:on,note:$("rcn").value.trim(),feePct:Math.max(0,Math.min(20,parseFloat($("rcf").value)||0))}).then(function(){toast(on?"চালু ✓":"বন্ধ করা হয়েছে")},err)}
+function packsCard(){
+  var l=S.packs||[],OPS=["Grameenphone","Robi","Banglalink","Airtel","Teletalk"];
+  return '<div class="card"><b>🌐 ইন্টারনেট প্যাক</b>'+(l.length?l.map(function(x,i){return '<div class="pr"><div class="i"><b>'+esc(x.op)+'</b> · '+esc(x.title)+'<small>'+money(x.price)+'</small></div><button class="btn red sm" onclick="delPack('+i+')">মুছুন</button></div>'}).join(""):'<p class="mut" style="margin-top:6px">কোনো প্যাক নেই</p>')
+  +'<label>অপারেটর</label><select id="pko">'+OPS.map(function(o){return '<option>'+o+'</option>'}).join("")+'</select>'
+  +'<label>প্যাকের নাম</label><input id="pkt" placeholder="যেমন: ১০ GB · ৩০ দিন"><label>দাম (৳)</label><input id="pkp" type="number" inputmode="numeric">'
+  +'<button class="btn" style="margin-top:12px" onclick="addPack()">+ প্যাক যোগ</button></div>';
+}
+function addPack(){
+  var t=$("pkt").value.trim(),p=parseInt($("pkp").value,10);if(!t||!(p>=10&&p<=5000)){toast("নাম ও ১০–৫০০০ টাকার দাম দিন");return}
+  var l=(S.packs||[]).concat([{op:$("pko").value,title:t,price:p}]);
+  db.collection("settings").doc("packs").set({items:l}).then(function(){toast("প্যাক যোগ হয়েছে ✓")},err);
+}
+function delPack(i){var l=(S.packs||[]).slice();l.splice(i,1);db.collection("settings").doc("packs").set({items:l}).then(function(){toast("মুছেছে")},err)}
 function saveTg(){db.collection("settings").doc("telegram").set({token:$("tgt").value.trim(),chat:$("tgc").value.trim()}).then(function(){toast("সেভ হয়েছে ✓")},err)}
 function testTg(){
   var t=$("tgt").value.trim(),c=$("tgc").value.trim();if(!t||!c){toast("টোকেন ও চ্যাট Id দিন");return}

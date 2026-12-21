@@ -3447,6 +3447,14 @@ class _LiveStripState extends State<LiveStrip> {
 
 
 // ---------- মোবাইল রিচার্জ (হাতে করা হয়) ----------
+const kOpColor = {
+  'Grameenphone': Color(0xFF1B9AD6),
+  'Robi': Color(0xFFE2231A),
+  'Banglalink': Color(0xFFF58220),
+  'Airtel': Color(0xFFD7263D),
+  'Teletalk': Color(0xFF3FA535),
+};
+
 class RechargePage extends StatefulWidget {
   const RechargePage({super.key});
   @override
@@ -3461,19 +3469,26 @@ class _RechargePageState extends State<RechargePage> {
   final payPhoneC = TextEditingController();
   String op = 'Grameenphone';
   String kind = 'প্রিপেইড';
+  String mode = 'recharge'; // recharge | pack
   String pay = '';
+  Map<String, dynamic>? pack;
   Map<String, dynamic> payInfo = {}, cfg = {};
-  List<Map<String, dynamic>> hist = [];
+  List<Map<String, dynamic>> hist = [], packs = [];
+  List<String> saved = []; // "op|number"
   bool sending = false, loaded = false;
   String error = '';
   static const ops = ['Grameenphone', 'Robi', 'Banglalink', 'Airtel', 'Teletalk'];
 
   String numberOf(String m) => ((m == 'bKash' ? payInfo['bkash'] : payInfo['nagad']) ?? '').toString();
   List<String> get methods => [if (numberOf('bKash').isNotEmpty) 'bKash', if (numberOf('Nagad').isNotEmpty) 'Nagad'];
+  double get feePct => double.tryParse('${cfg['feePct'] ?? 0}') ?? 0;
+  int get amount => mode == 'pack' ? (int.tryParse('${pack?['price'] ?? 0}') ?? 0) : (int.tryParse(amtC.text.trim()) ?? 0);
+  int get total => amount + (amount * feePct / 100).ceil();
 
   @override
   void initState() {
     super.initState();
+    amtC.addListener(() => setState(() {}));
     init();
   }
 
@@ -3484,6 +3499,14 @@ class _RechargePageState extends State<RechargePage> {
     } catch (_) {}
     try {
       cfg = (await Api.rechargeCfg()) ?? {};
+    } catch (_) {}
+    try {
+      final pk = await Api.rechargePacks();
+      packs = ((pk?['items'] as List?) ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    } catch (_) {}
+    try {
+      final sp = await SharedPreferences.getInstance();
+      saved = sp.getStringList('sb_rnums') ?? [];
     } catch (_) {}
     await loadHist();
     if (mounted) setState(() => loaded = true);
@@ -3497,7 +3520,18 @@ class _RechargePageState extends State<RechargePage> {
     if (mounted) setState(() {});
   }
 
+  Future<void> saveNums() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setStringList('sb_rnums', saved);
+    } catch (_) {}
+  }
+
   Future<void> submit() async {
+    if (mode == 'pack' && pack == null) {
+      setState(() => error = 'একটা প্যাক বাছুন');
+      return;
+    }
     if (!form.currentState!.validate()) return;
     setState(() {
       sending = true;
@@ -3515,28 +3549,38 @@ class _RechargePageState extends State<RechargePage> {
         });
         return;
       }
-      final amt = int.parse(amtC.text.trim());
+      final amt = amount, tot = total, num = numC.text.trim();
       await Api.addRecharge({
         'uid': auth.uid,
         'name': auth.name,
         'operator': op,
         'kind': kind,
-        'number': numC.text.trim(),
+        'number': num,
         'amount': amt,
+        'total': tot,
+        'pack': mode == 'pack' ? '${pack!['title']}' : '',
         'payment': pay,
         'trxId': trx,
         'payPhone': payPhoneC.text.trim(),
         'status': 'নতুন',
         'createdAt': DateTime.now(),
       }, t);
-      Api.tg('📱 রিচার্জ অনুরোধ!\n$op ($kind)\nনম্বর: ${numC.text.trim()}\nপরিমাণ: ৳$amt\n$pay TrxID: $trx\nপ্রেরক: ${payPhoneC.text.trim()}');
+      Api.tg('📱 ${mode == 'pack' ? 'ইন্টারনেট প্যাক' : 'রিচার্জ'} অনুরোধ!\n$op ($kind)\nনম্বর: $num\n${mode == 'pack' ? 'প্যাক: ${pack!['title']}\n' : ''}রিচার্জ: ৳$amt · ক্রেতা পাঠিয়েছে: ৳$tot\n$pay TrxID: $trx\nপ্রেরক: ${payPhoneC.text.trim()}');
+      final key = '$op|$num';
+      saved.remove(key);
+      saved.insert(0, key);
+      if (saved.length > 6) saved = saved.sublist(0, 6);
+      saveNums();
       numC.clear();
       amtC.clear();
       trxC.clear();
       payPhoneC.clear();
       if (mounted) {
-        setState(() => sending = false);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('অনুরোধ পাঠানো হয়েছে ✓ শীঘ্রই রিচার্জ হবে')));
+        setState(() {
+          sending = false;
+          pack = null;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('অনুরোধ পাঠানো হয়েছে ✓ শীঘ্রই হয়ে যাবে')));
       }
       loadHist();
     } catch (_) {
@@ -3549,9 +3593,37 @@ class _RechargePageState extends State<RechargePage> {
     }
   }
 
+  Widget opCard(String o) {
+    final c = kOpColor[o] ?? kGold;
+    final sel = op == o;
+    return GestureDetector(
+      onTap: () => setState(() {
+        op = o;
+        pack = null;
+      }),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: sel ? c : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: c, width: 1.6),
+        ),
+        child: Text(o, style: TextStyle(fontWeight: FontWeight.bold, color: sel ? Colors.white : c)),
+      ),
+    );
+  }
+
+  Widget sectionTitle(String t) => Padding(
+        padding: const EdgeInsets.only(top: 16, bottom: 8),
+        child: Text(t, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+      );
+
   @override
   Widget build(BuildContext context) {
     final closed = cfg['on'] == false;
+    final note = '${cfg['note'] ?? ''}';
+    final myPacks = packs.where((p) => p['op'] == op).toList();
+    final mySaved = saved.where((e) => e.startsWith('$op|')).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('মোবাইল রিচার্জ')),
       body: !loaded
@@ -3562,47 +3634,113 @@ class _RechargePageState extends State<RechargePage> {
                   key: form,
                   child: ListView(padding: const EdgeInsets.all(16), children: [
                     Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(color: const Color(0xFFFBF5E9), borderRadius: BorderRadius.circular(16)),
-                      child: Text(
-                        closed
-                            ? '⛔ রিচার্জ সেবা এখন সাময়িক বন্ধ আছে।${'${cfg['note'] ?? ''}'.isNotEmpty ? '\n${cfg['note']}' : ''}'
-                            : '১) অপারেটর, নম্বর ও পরিমাণ দিন\n২) নিচের নম্বরে বিকাশ/নগদে সেই টাকা পাঠান\n৩) TrxID দিয়ে Submit করুন। আমরা হাতে রিচার্জ করে দেব (সাধারণত ১৫–৩০ মিনিট)।${'${cfg['note'] ?? ''}'.isNotEmpty ? '\n\n${cfg['note']}' : ''}',
-                        style: const TextStyle(height: 1.6),
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [Color(0xFF1E1B18), Color(0xFF3A2C14)]),
+                        borderRadius: BorderRadius.circular(20),
                       ),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('📱 মোবাইল রিচার্জ ও ইন্টারনেট প্যাক', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+                        const SizedBox(height: 6),
+                        Text(
+                          closed
+                              ? '⛔ সেবা এখন সাময়িক বন্ধ।${note.isNotEmpty ? '\n$note' : ''}'
+                              : 'বিকাশ/নগদে টাকা পাঠান, TrxID দিন, আমরা হাতে করে দেব (সাধারণত ১৫–৩০ মিনিট)।${note.isNotEmpty ? '\n$note' : ''}',
+                          style: const TextStyle(color: Color(0xFFE9D7B0), height: 1.5),
+                        ),
+                      ]),
                     ),
                     if (!closed) ...[
-                      const SizedBox(height: 14),
-                      Wrap(spacing: 8, runSpacing: 4, children: [
-                        for (final o in ops) ChoiceChip(label: Text(o), selected: op == o, onSelected: (_) => setState(() => op = o)),
-                      ]),
-                      const SizedBox(height: 8),
+                      sectionTitle('অপারেটর'),
+                      Wrap(spacing: 8, runSpacing: 8, children: [for (final o in ops) opCard(o)]),
+                      const SizedBox(height: 10),
                       Wrap(spacing: 8, children: [
                         for (final k in ['প্রিপেইড', 'পোস্টপেইড']) ChoiceChip(label: Text(k), selected: kind == k, onSelected: (_) => setState(() => kind = k)),
                       ]),
-                      const SizedBox(height: 10),
+                      sectionTitle('নম্বর'),
+                      if (mySaved.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Wrap(spacing: 8, runSpacing: 4, children: [
+                            for (final e in mySaved)
+                              InputChip(
+                                avatar: const Icon(Icons.bookmark, size: 16),
+                                label: Text(e.split('|')[1]),
+                                onPressed: () => setState(() => numC.text = e.split('|')[1]),
+                                onDeleted: () {
+                                  setState(() => saved.remove(e));
+                                  saveNums();
+                                },
+                              ),
+                          ]),
+                        ),
                       TextFormField(
                         controller: numC,
-                        decoration: _deco('যে নম্বরে রিচার্জ হবে (01XXXXXXXXX)'),
+                        decoration: _deco('যে নম্বরে হবে (01XXXXXXXXX)'),
                         keyboardType: TextInputType.phone,
                         validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
                       ),
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: amtC,
-                        decoration: _deco('রিচার্জের পরিমাণ (৳)'),
-                        keyboardType: TextInputType.number,
-                        validator: (v) {
-                          final n = int.tryParse((v ?? '').trim());
-                          return n != null && n >= 10 && n <= 3000 ? null : '১০ থেকে ৩০০০ টাকার মধ্যে দিন';
-                        },
+                      const SizedBox(height: 14),
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(value: 'recharge', label: Text('রিচার্জ'), icon: Icon(Icons.phone_android)),
+                          ButtonSegment(value: 'pack', label: Text('ইন্টারনেট প্যাক'), icon: Icon(Icons.wifi)),
+                        ],
+                        selected: {mode},
+                        onSelectionChanged: (v) => setState(() {
+                          mode = v.first;
+                          pack = null;
+                          error = '';
+                        }),
                       ),
-                      const SizedBox(height: 16),
+                      if (mode == 'recharge') ...[
+                        sectionTitle('পরিমাণ'),
+                        Wrap(spacing: 8, runSpacing: 8, children: [
+                          for (final a in [20, 50, 100, 200, 500])
+                            ActionChip(label: Text('৳${bn(a)}'), onPressed: () => setState(() => amtC.text = '$a')),
+                        ]),
+                        const SizedBox(height: 10),
+                        TextFormField(
+                          controller: amtC,
+                          decoration: _deco('অথবা নিজে লিখুন (৳১০ – ৳৩০০০)'),
+                          keyboardType: TextInputType.number,
+                          validator: (v) {
+                            if (mode != 'recharge') return null;
+                            final n = int.tryParse((v ?? '').trim());
+                            return n != null && n >= 10 && n <= 3000 ? null : '১০ থেকে ৩০০০ টাকার মধ্যে দিন';
+                          },
+                        ),
+                      ] else ...[
+                        sectionTitle('$op-এর প্যাক'),
+                        if (myPacks.isEmpty)
+                          const Text('এই অপারেটরের প্যাক এখনো যোগ করা হয়নি।', style: TextStyle(color: kMuted))
+                        else
+                          for (final pk in myPacks)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: identical(pack, pk) ? kGold : Colors.transparent, width: 2),
+                              ),
+                              child: ListTile(
+                                title: Text('${pk['title']}'),
+                                trailing: Text(money(int.tryParse('${pk['price']}') ?? 0), style: const TextStyle(fontWeight: FontWeight.bold, color: kGold)),
+                                onTap: () => setState(() => pack = pk),
+                              ),
+                            ),
+                      ],
+                      if (amount > 0 && feePct > 0)
+                        Container(
+                          margin: const EdgeInsets.only(top: 12),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: const Color(0xFFFBF5E9), borderRadius: BorderRadius.circular(12)),
+                          child: Text('রিচার্জ ${money(amount)} + সার্ভিস চার্জ ${money(total - amount)}', style: const TextStyle(height: 1.5)),
+                        ),
+                      sectionTitle('টাকা পাঠান'),
                       if (methods.isEmpty)
                         const Text('পেমেন্ট নম্বর এখনো দেওয়া হয়নি। পরে চেষ্টা করুন।', style: TextStyle(color: kMuted))
                       else ...[
-                        const Text('টাকা পাঠান', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                        const SizedBox(height: 8),
                         Wrap(spacing: 8, children: [
                           for (final m in methods) ChoiceChip(label: Text(m), selected: pay == m, onSelected: (_) => setState(() => pay = m)),
                         ]),
@@ -3610,7 +3748,9 @@ class _RechargePageState extends State<RechargePage> {
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
-                          child: Text('$pay নম্বর: ${numberOf(pay)}\nএই নম্বরে রিচার্জের টাকা "সেন্ড মানি" করুন, তারপর নিচে TrxID দিন।', style: const TextStyle(height: 1.6)),
+                          child: Text(
+                              '$pay নম্বর: ${numberOf(pay)}\nএই নম্বরে ${amount > 0 ? '${money(total)} ' : 'মোট টাকা '}"সেন্ড মানি" করুন, তারপর নিচে TrxID দিন।',
+                              style: const TextStyle(height: 1.6)),
                         ),
                         const SizedBox(height: 10),
                         TextFormField(
@@ -3637,16 +3777,16 @@ class _RechargePageState extends State<RechargePage> {
                       ],
                     ],
                     if (hist.isNotEmpty) ...[
-                      const SizedBox(height: 22),
-                      const Text('আমার রিচার্জ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      const SizedBox(height: 8),
+                      sectionTitle('আমার অনুরোধ'),
                       for (final h in hist)
                         Container(
                           margin: const EdgeInsets.only(bottom: 8),
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
                           child: Row(children: [
-                            Expanded(child: Text('${h['operator']} · ${h['number']}\n৳${h['amount']}', style: const TextStyle(height: 1.5))),
+                            Expanded(
+                                child: Text('${h['operator']} · ${h['number']}\n${'${h['pack'] ?? ''}'.isNotEmpty ? '${h['pack']} · ' : ''}৳${h['amount']}',
+                                    style: const TextStyle(height: 1.5))),
                             Text('${h['status']}',
                                 style: TextStyle(fontWeight: FontWeight.bold, color: h['status'] == 'সম্পন্ন' ? Colors.green : h['status'] == 'বাতিল' ? Colors.red : kGold)),
                           ]),
