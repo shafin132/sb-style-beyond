@@ -2655,7 +2655,7 @@ class _ResellerApplyState extends State<ResellerApply> {
     phoneC.text = auth.phone;
     Api.resellerSettings().then((m) {
       final f = m?['fee'];
-      if (mounted && f is num && f > 0) setState(() => fee = f.toInt());
+      if (mounted && f is num && f >= 0) setState(() => fee = f.toInt());
     }).catchError((_) {});
     Api.paymentInfo().then((m) {
       if (m != null && mounted) {
@@ -2683,29 +2683,35 @@ class _ResellerApplyState extends State<ResellerApply> {
     try {
       final t = await auth.token();
       if (t == null) throw Exception('login');
-      final fresh = await Api.claimTrx(trxC.text.trim().toUpperCase(), auth.uid, t);
-      if (!fresh) {
-        if (mounted) {
-          setState(() {
-            sending = false;
-            error = 'এই TrxID আগে ব্যবহার করা হয়েছে। সঠিক TrxID দিন।';
-          });
+      if (fee > 0) {
+        final fresh = await Api.claimTrx(trxC.text.trim().toUpperCase(), auth.uid, t);
+        if (!fresh) {
+          if (mounted) {
+            setState(() {
+              sending = false;
+              error = 'এই TrxID আগে ব্যবহার করা হয়েছে। সঠিক TrxID দিন।';
+            });
+          }
+          return;
         }
-        return;
       }
       await Api.applyReseller(auth.uid, {
         'uid': auth.uid,
         'name': nameC.text.trim(),
         'phone': phoneC.text.trim(),
         'email': auth.email,
-        'payment': pay,
-        'trxId': trxC.text.trim().toUpperCase(),
-        'payPhone': payPhoneC.text.trim(),
+        if (fee > 0) 'payment': pay,
+        if (fee > 0) 'trxId': trxC.text.trim().toUpperCase(),
+        if (fee > 0) 'payPhone': payPhoneC.text.trim(),
         'fee': fee,
         'status': 'approved',
         'createdAt': DateTime.now(),
       }, t);
-      Api.tg('🛍️ নতুন রিসেলার চালু হয়েছে!\n👤 ${nameC.text.trim()}\n📞 ${phoneC.text.trim()}\n$pay TrxID: ${trxC.text.trim().toUpperCase()}\nপ্রেরকের নম্বর: ${payPhoneC.text.trim()}\n(অ্যাডমিনে গিয়ে টাকা পেয়েছেন কিনা যাচাই করুন)');
+      if (fee > 0) {
+        Api.tg('🛍️ নতুন রিসেলার চালু হয়েছে!\n👤 ${nameC.text.trim()}\n📞 ${phoneC.text.trim()}\n$pay TrxID: ${trxC.text.trim().toUpperCase()}\nপ্রেরকের নম্বর: ${payPhoneC.text.trim()}\n(অ্যাডমিনে গিয়ে টাকা পেয়েছেন কিনা যাচাই করুন)');
+      } else {
+        Api.tg('🛍️ নতুন রিসেলার (ফ্রি)!\n👤 ${nameC.text.trim()}\n📞 ${phoneC.text.trim()}');
+      }
       widget.onDone();
     } catch (_) {
       if (mounted) {
@@ -2737,7 +2743,7 @@ class _ResellerApplyState extends State<ResellerApply> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(color: const Color(0xFFD9A94B), borderRadius: BorderRadius.circular(20)),
-              child: Text('একবারের ফি মাত্র ${money(fee)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E1B18))),
+              child: Text(fee == 0 ? '🎉 এখন সম্পূর্ণ ফ্রি!' : 'একবারের ফি মাত্র ${money(fee)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E1B18))),
             ),
           ]),
         ),
@@ -2790,7 +2796,15 @@ class _ResellerApplyState extends State<ResellerApply> {
           validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
         ),
         const SizedBox(height: 16),
-        if (methods.isEmpty)
+        if (fee == 0) ...[
+          if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(error, style: const TextStyle(color: Color(0xFFB3261E)))),
+          FilledButton(
+            onPressed: sending ? null : submit,
+            child: sending
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                : const Text('বিনা ফিতে রিসেলার হোন'),
+          ),
+        ] else if (methods.isEmpty)
           const Text('ফি নেওয়ার নম্বর এখনো দেওয়া হয়নি। একটু পরে আবার চেষ্টা করুন বা সাপোর্টে যোগাযোগ করুন।', style: TextStyle(color: kMuted))
         else ...[
           const Text('ফি পাঠান', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
@@ -2832,7 +2846,7 @@ class _ResellerApplyState extends State<ResellerApply> {
         const Text('❓ সাধারণ প্রশ্ন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         const SizedBox(height: 6),
         for (final q in const [
-          ['ফি কি ফেরত পাওয়া যাবে?', 'না, এটা একবারের রেজিস্ট্রেশন ফি। এরপর কোনো মাসিক খরচ নেই।'],
+          ['ফি লাগে কি?', fee == 0 ? 'এখন কোনো ফি নেই, সম্পূর্ণ ফ্রি। এই সুযোগ কতদিন থাকবে নিশ্চিত নয়।' : 'এটা একবারের রেজিস্ট্রেশন ফি, ফেরত হয় না। এরপর কোনো মাসিক খরচ নেই।'],
           ['কখন চালু হবে?', 'Submit করার সঙ্গে সঙ্গেই অ্যাকাউন্ট চালু হয়ে যায়। আমরা পরে পেমেন্ট মিলিয়ে দেখি, ভুল বা ভুয়া হলে বন্ধ করে দেওয়া হয়।'],
           ['টাকা কীভাবে পাব?', 'ডেলিভারড অর্ডারের লাভ আমরা আপনাকে পরিশোধ করব, হিসাব অ্যাপে দেখতে পাবেন।'],
         ])

@@ -345,20 +345,20 @@ function seed(){
 function resOrders(uid){return S.orders.filter(function(o){return o.reseller&&o.reseller.uid===uid&&o.status!=="বাতিল"})}
 function resellersView(){
   var pend=S.resellers.filter(function(r){return r.status==="pending"}),ok=S.resellers.filter(function(r){return r.status==="approved"}),rej=S.resellers.filter(function(r){return r.status==="rejected"});
-  var h='<div class="card"><b>রিসেলার ফি (একবারের)</b><input id="rfee" type="number" inputmode="numeric" value="'+esc(S.rs.fee!==undefined?S.rs.fee:500)+'"><button class="btn" style="margin-top:10px" onclick="saveFee()">ফি সেভ</button></div>';
+  var h='<div class="card"><b>রিসেলার ফি (একবারের) — ০ দিলে ফ্রি</b><input id="rfee" type="number" inputmode="numeric" value="'+esc(S.rs.fee!==undefined?S.rs.fee:500)+'"><button class="btn" style="margin-top:10px" onclick="saveFee()">ফি সেভ</button></div>';
   h+='<div class="card"><b>অনুমোদনের অপেক্ষায় ('+bn(pend.length)+')</b>'+(pend.length?pend.map(function(r){
     return '<div class="card" style="margin:10px 0 0;background:#fbf5e9"><b>'+esc(r.name)+'</b><br><a href="tel:'+esc(r.phone)+'">'+esc(r.phone)+'</a> · '+esc(r.email)+'<br>'+esc(r.payment)+' · TrxID: <b>'+esc(r.trxId)+'</b><br>প্রেরকের নম্বর: '+esc(r.payPhone)+' · ফি: '+money(r.fee||0)+'<div class="row" style="margin-top:10px"><button class="btn sm" onclick="setRes(\''+r.id+'\',\'approved\')">অনুমোদন</button><button class="btn red sm" onclick="setRes(\''+r.id+'\',\'rejected\')">বাতিল</button></div></div>'}).join(""):'<p class="mut" style="margin-top:6px">কোনো আবেদন নেই</p>')+'</div>';
   h+='<div class="card"><b>চালু রিসেলার ('+bn(ok.length)+') — পেমেন্ট যাচাই করুন</b>'+(ok.length?ok.map(function(r){
     var os=resOrders(r.id),del=os.filter(function(o){return o.status==="ডেলিভারড"});
     var due=del.filter(function(o){return !o.profitPaid}).reduce(function(a,o){return a+(o.profit||0)},0);
     var pend2=os.filter(function(o){return o.status!=="ডেলিভারড"}).reduce(function(a,o){return a+(o.profit||0)},0);
-    return '<div class="pr"><div class="i"><b>'+esc(r.name)+'</b><small>'+esc(r.phone)+(r.verified?'':' · '+esc(r.payment||"")+' TrxID: <b>'+esc(r.trxId||"")+'</b> (প্রেরক '+esc(r.payPhone||"")+')')+' · অর্ডার '+bn(os.length)+'টি<br>পরিশোধ বাকি লাভ: <b style="color:var(--acc)">'+money(due)+'</b> · অপেক্ষমাণ: '+money(pend2)+'</small></div>'+(r.verified?'<span class="mut">✅ যাচাই</span>':'<div style="display:flex;flex-direction:column;gap:4px"><button class="btn sm" onclick="verRes(\''+r.id+'\')">টাকা পেয়েছি ✓</button></div>')+'<button class="btn red sm" onclick="setRes(\''+r.id+'\',\'rejected\')">বন্ধ করুন</button></div>'}).join(""):'<p class="mut" style="margin-top:6px">কেউ নেই</p>')+'</div>';
+    return '<div class="pr"><div class="i"><b>'+esc(r.name)+'</b><small>'+esc(r.phone)+(r.verified||r.fee===0?'':' · '+esc(r.payment||"")+' TrxID: <b>'+esc(r.trxId||"")+'</b> (প্রেরক '+esc(r.payPhone||"")+')')+' · অর্ডার '+bn(os.length)+'টি<br>পরিশোধ বাকি লাভ: <b style="color:var(--acc)">'+money(due)+'</b> · অপেক্ষমাণ: '+money(pend2)+'</small></div>'+(r.fee===0?'<span class="mut">🎁 ফ্রি</span>':r.verified?'<span class="mut">✅ যাচাই</span>':'<div style="display:flex;flex-direction:column;gap:4px"><button class="btn sm" onclick="verRes(\''+r.id+'\')">টাকা পেয়েছি ✓</button></div>')+'<button class="btn red sm" onclick="setRes(\''+r.id+'\',\'rejected\')">বন্ধ করুন</button></div>'}).join(""):'<p class="mut" style="margin-top:6px">কেউ নেই</p>')+'</div>';
   if(rej.length)h+='<div class="card"><b>বাতিল/বন্ধ ('+bn(rej.length)+')</b>'+rej.map(function(r){return '<div class="pr"><div class="i"><b>'+esc(r.name)+'</b><small>'+esc(r.phone)+'</small></div><button class="btn sec sm" onclick="setRes(\''+r.id+'\',\'approved\')">অনুমোদন দিন</button></div>'}).join("")+'</div>';
   return h;
 }
 function verRes(id){db.collection("resellers").doc(id).update({verified:true}).then(function(){toast("যাচাই হয়েছে ✓")},err)}
 function setRes(id,st){db.collection("resellers").doc(id).update({status:st}).then(function(){toast("আপডেট হয়েছে ✓")},err)}
-function saveFee(){var n=parseInt($("rfee").value,10);if(!(n>0)){toast("সঠিক ফি দিন");return}db.collection("settings").doc("reseller").set({fee:n}).then(function(){toast("ফি সেভ হয়েছে ✓")},err)}
+function saveFee(){var n=parseInt($("rfee").value,10);if(!(n>=0)){toast("সঠিক ফি দিন (০ দিলে ফ্রি)");return}db.collection("settings").doc("reseller").set({fee:n}).then(function(){toast("ফি সেভ হয়েছে ✓")},err)}
 function markProfitPaid(id,v){db.collection("orders").doc(id).update({profitPaid:v}).then(function(){toast("আপডেট হয়েছে ✓");closeM()},err)}
 
 // ---------- কুপন ও ব্যানার ----------
