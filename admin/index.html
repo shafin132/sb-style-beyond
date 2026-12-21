@@ -472,7 +472,7 @@ function rechargeList(){
   var r=S.rech||[],nw=r.filter(function(x){return x.status==="নতুন"}).length;
   return '<div class="card"><b>📱 রিচার্জ অনুরোধ'+(nw?' ('+bn(nw)+' নতুন)':'')+'</b>'+(r.length?r.slice(0,15).map(function(x){
     var done=x.status!=="নতুন";
-    return '<div class="pr" style="align-items:flex-start"><div class="i"><b>'+esc(x.operator)+' ('+esc(x.kind||"")+')</b> · <a href="tel:'+esc(x.number)+'">'+esc(x.number)+'</a> · <b style="color:var(--acc)">'+money(x.amount||0)+'</b>'+(x.pack?' · 🌐 '+esc(x.pack):'')+'<small>'+(x.total&&x.total!==x.amount?'ক্রেতা পাঠিয়েছে '+money(x.total)+' · ':'')+'+esc(x.payment)+' TrxID: <b>'+esc(x.trxId)+'</b> · প্রেরক '+esc(x.payPhone||"")+'<br>'+esc(x.name||"")+' · অবস্থা: <b>'+esc(x.status)+'</b></small></div>'
+    return '<div class="pr" style="align-items:flex-start"><div class="i"><b>'+esc(x.operator)+' ('+esc(x.kind||"")+')</b> · <a href="tel:'+esc(x.number)+'">'+esc(x.number)+'</a> · <b style="color:var(--acc)">'+money(x.amount||0)+'</b>'+(x.pack?' · 🌐 '+esc(x.pack):'')+'<small>'+(x.total&&x.total!==x.amount?'ক্রেতা পাঠিয়েছে '+money(x.total)+' · ':'')+esc(x.payment)+' TrxID: <b>'+esc(x.trxId)+'</b> · প্রেরক '+esc(x.payPhone||"")+'<br>'+esc(x.name||"")+' · অবস্থা: <b>'+esc(x.status)+'</b></small></div>'
     +(done?'':'<div style="display:flex;flex-direction:column;gap:4px"><button class="btn sm" onclick="setRech(\''+x.id+'\',\'সম্পন্ন\')">সম্পন্ন</button><button class="btn red sm" onclick="setRech(\''+x.id+'\',\'বাতিল\')">বাতিল</button></div>')+'</div>'
   }).join(""):'<p class="mut" style="margin-top:6px">কোনো অনুরোধ নেই</p>')+'</div>';
 }
