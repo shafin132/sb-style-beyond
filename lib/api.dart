@@ -88,7 +88,14 @@ class Api {
         .post(Uri.parse('$_base/usedTrx?documentId=$trx&key=$kApiKey'),
             headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
         .timeout(_timeout);
-    if (r.statusCode == 409 || r.statusCode == 403) return false;
+    if (r.statusCode == 409 || r.statusCode == 403) {
+      // আগে নিজেই নিয়ে থাকলে (আবেদন মাঝপথে আটকে গিয়েছিল) আবার চেষ্টা করতে দেওয়া হবে
+      final g = await http
+          .get(Uri.parse('$_base/usedTrx/$trx?key=$kApiKey'), headers: {'Authorization': 'Bearer $token'})
+          .timeout(_timeout);
+      if (g.statusCode == 200) return _doc(jsonDecode(g.body))['uid'] == uid;
+      return false;
+    }
     if (r.statusCode != 200) throw Exception('claim ${r.statusCode}');
     return true;
   }
