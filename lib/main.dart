@@ -2845,7 +2845,7 @@ class _ResellerApplyState extends State<ResellerApply> {
         const SizedBox(height: 18),
         const Text('❓ সাধারণ প্রশ্ন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         const SizedBox(height: 6),
-        for (final q in const [
+        for (final q in [
           ['ফি লাগে কি?', fee == 0 ? 'এখন কোনো ফি নেই, সম্পূর্ণ ফ্রি। এই সুযোগ কতদিন থাকবে নিশ্চিত নয়।' : 'এটা একবারের রেজিস্ট্রেশন ফি, ফেরত হয় না। এরপর কোনো মাসিক খরচ নেই।'],
           ['কখন চালু হবে?', 'Submit করার সঙ্গে সঙ্গেই অ্যাকাউন্ট চালু হয়ে যায়। আমরা পরে পেমেন্ট মিলিয়ে দেখি, ভুল বা ভুয়া হলে বন্ধ করে দেওয়া হয়।'],
           ['টাকা কীভাবে পাব?', 'ডেলিভারড অর্ডারের লাভ আমরা আপনাকে পরিশোধ করব, হিসাব অ্যাপে দেখতে পাবেন।'],
