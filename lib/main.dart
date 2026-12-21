@@ -1754,6 +1754,7 @@ class ProfilePage extends StatelessWidget {
             ),
           ),
         for (final e in <List<Object>>[
+          ['📱 মোবাইল রিচার্জ', const RechargePage()],
           ['🎁 পয়েন্ট, রেফার ও জন্মদিন', const LoyaltyPage()],
           ['❤️ পছন্দের তালিকা', const WishlistPage()],
           ['📍 ঠিকানা', const AddressPage()],
@@ -3439,6 +3440,219 @@ class _LiveStripState extends State<LiveStrip> {
           ]),
         ),
       ),
+    );
+  }
+}
+
+
+// ---------- মোবাইল রিচার্জ (হাতে করা হয়) ----------
+class RechargePage extends StatefulWidget {
+  const RechargePage({super.key});
+  @override
+  State<RechargePage> createState() => _RechargePageState();
+}
+
+class _RechargePageState extends State<RechargePage> {
+  final form = GlobalKey<FormState>();
+  final numC = TextEditingController();
+  final amtC = TextEditingController();
+  final trxC = TextEditingController();
+  final payPhoneC = TextEditingController();
+  String op = 'Grameenphone';
+  String kind = 'প্রিপেইড';
+  String pay = '';
+  Map<String, dynamic> payInfo = {}, cfg = {};
+  List<Map<String, dynamic>> hist = [];
+  bool sending = false, loaded = false;
+  String error = '';
+  static const ops = ['Grameenphone', 'Robi', 'Banglalink', 'Airtel', 'Teletalk'];
+
+  String numberOf(String m) => ((m == 'bKash' ? payInfo['bkash'] : payInfo['nagad']) ?? '').toString();
+  List<String> get methods => [if (numberOf('bKash').isNotEmpty) 'bKash', if (numberOf('Nagad').isNotEmpty) 'Nagad'];
+
+  @override
+  void initState() {
+    super.initState();
+    init();
+  }
+
+  Future<void> init() async {
+    try {
+      payInfo = (await Api.paymentInfo()) ?? {};
+      if (methods.isNotEmpty) pay = methods.first;
+    } catch (_) {}
+    try {
+      cfg = (await Api.rechargeCfg()) ?? {};
+    } catch (_) {}
+    await loadHist();
+    if (mounted) setState(() => loaded = true);
+  }
+
+  Future<void> loadHist() async {
+    try {
+      final t = await auth.token();
+      if (t != null) hist = await Api.myRecharges(auth.uid, t);
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  Future<void> submit() async {
+    if (!form.currentState!.validate()) return;
+    setState(() {
+      sending = true;
+      error = '';
+    });
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      final trx = trxC.text.trim().toUpperCase();
+      final fresh = await Api.claimTrx(trx, auth.uid, t);
+      if (!fresh) {
+        setState(() {
+          sending = false;
+          error = 'এই TrxID আগে ব্যবহার করা হয়েছে। সঠিক TrxID দিন।';
+        });
+        return;
+      }
+      final amt = int.parse(amtC.text.trim());
+      await Api.addRecharge({
+        'uid': auth.uid,
+        'name': auth.name,
+        'operator': op,
+        'kind': kind,
+        'number': numC.text.trim(),
+        'amount': amt,
+        'payment': pay,
+        'trxId': trx,
+        'payPhone': payPhoneC.text.trim(),
+        'status': 'নতুন',
+        'createdAt': DateTime.now(),
+      }, t);
+      Api.tg('📱 রিচার্জ অনুরোধ!\n$op ($kind)\nনম্বর: ${numC.text.trim()}\nপরিমাণ: ৳$amt\n$pay TrxID: $trx\nপ্রেরক: ${payPhoneC.text.trim()}');
+      numC.clear();
+      amtC.clear();
+      trxC.clear();
+      payPhoneC.clear();
+      if (mounted) {
+        setState(() => sending = false);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('অনুরোধ পাঠানো হয়েছে ✓ শীঘ্রই রিচার্জ হবে')));
+      }
+      loadHist();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          sending = false;
+          error = 'পাঠানো যায়নি, আবার চেষ্টা করুন';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final closed = cfg['on'] == false;
+    return Scaffold(
+      appBar: AppBar(title: const Text('মোবাইল রিচার্জ')),
+      body: !loaded
+          ? const Center(child: CircularProgressIndicator())
+          : !auth.loggedIn
+              ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('রিচার্জ করতে আগে প্রোফাইল থেকে লগইন করুন।', textAlign: TextAlign.center)))
+              : Form(
+                  key: form,
+                  child: ListView(padding: const EdgeInsets.all(16), children: [
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(color: const Color(0xFFFBF5E9), borderRadius: BorderRadius.circular(16)),
+                      child: Text(
+                        closed
+                            ? '⛔ রিচার্জ সেবা এখন সাময়িক বন্ধ আছে।${'${cfg['note'] ?? ''}'.isNotEmpty ? '\n${cfg['note']}' : ''}'
+                            : '১) অপারেটর, নম্বর ও পরিমাণ দিন\n২) নিচের নম্বরে বিকাশ/নগদে সেই টাকা পাঠান\n৩) TrxID দিয়ে Submit করুন। আমরা হাতে রিচার্জ করে দেব (সাধারণত ১৫–৩০ মিনিট)।${'${cfg['note'] ?? ''}'.isNotEmpty ? '\n\n${cfg['note']}' : ''}',
+                        style: const TextStyle(height: 1.6),
+                      ),
+                    ),
+                    if (!closed) ...[
+                      const SizedBox(height: 14),
+                      Wrap(spacing: 8, runSpacing: 4, children: [
+                        for (final o in ops) ChoiceChip(label: Text(o), selected: op == o, onSelected: (_) => setState(() => op = o)),
+                      ]),
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 8, children: [
+                        for (final k in ['প্রিপেইড', 'পোস্টপেইড']) ChoiceChip(label: Text(k), selected: kind == k, onSelected: (_) => setState(() => kind = k)),
+                      ]),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: numC,
+                        decoration: _deco('যে নম্বরে রিচার্জ হবে (01XXXXXXXXX)'),
+                        keyboardType: TextInputType.phone,
+                        validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: amtC,
+                        decoration: _deco('রিচার্জের পরিমাণ (৳)'),
+                        keyboardType: TextInputType.number,
+                        validator: (v) {
+                          final n = int.tryParse((v ?? '').trim());
+                          return n != null && n >= 10 && n <= 3000 ? null : '১০ থেকে ৩০০০ টাকার মধ্যে দিন';
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      if (methods.isEmpty)
+                        const Text('পেমেন্ট নম্বর এখনো দেওয়া হয়নি। পরে চেষ্টা করুন।', style: TextStyle(color: kMuted))
+                      else ...[
+                        const Text('টাকা পাঠান', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                        const SizedBox(height: 8),
+                        Wrap(spacing: 8, children: [
+                          for (final m in methods) ChoiceChip(label: Text(m), selected: pay == m, onSelected: (_) => setState(() => pay = m)),
+                        ]),
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                          child: Text('$pay নম্বর: ${numberOf(pay)}\nএই নম্বরে রিচার্জের টাকা "সেন্ড মানি" করুন, তারপর নিচে TrxID দিন।', style: const TextStyle(height: 1.6)),
+                        ),
+                        const SizedBox(height: 10),
+                        TextFormField(
+                          controller: trxC,
+                          decoration: _deco('TrxID'),
+                          textCapitalization: TextCapitalization.characters,
+                          validator: (v) => RegExp(r'^[A-Za-z0-9]{6,20}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক TrxID দিন',
+                        ),
+                        const SizedBox(height: 10),
+                        TextFormField(
+                          controller: payPhoneC,
+                          decoration: _deco('যে নম্বর থেকে টাকা পাঠিয়েছেন'),
+                          keyboardType: TextInputType.phone,
+                          validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+                        ),
+                        if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(error, style: const TextStyle(color: Color(0xFFB3261E)))),
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          onPressed: sending ? null : submit,
+                          child: sending
+                              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                              : const Text('Submit'),
+                        ),
+                      ],
+                    ],
+                    if (hist.isNotEmpty) ...[
+                      const SizedBox(height: 22),
+                      const Text('আমার রিচার্জ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      const SizedBox(height: 8),
+                      for (final h in hist)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                          child: Row(children: [
+                            Expanded(child: Text('${h['operator']} · ${h['number']}\n৳${h['amount']}', style: const TextStyle(height: 1.5))),
+                            Text('${h['status']}',
+                                style: TextStyle(fontWeight: FontWeight.bold, color: h['status'] == 'সম্পন্ন' ? Colors.green : h['status'] == 'বাতিল' ? Colors.red : kGold)),
+                          ]),
+                        ),
+                    ],
+                  ]),
+                ),
     );
   }
 }

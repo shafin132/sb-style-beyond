@@ -177,6 +177,43 @@ class Api {
     } catch (_) {}
   }
 
+  static Future<Map<String, dynamic>?> rechargeCfg() => _one('settings/recharge');
+
+  static Future<void> addRecharge(Map<String, dynamic> data, String token) async {
+    final body = jsonEncode({'fields': data.map((k, v) => MapEntry(k, _encode(v)))});
+    final r = await http
+        .post(Uri.parse('$_base/recharges?key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('recharge ${r.statusCode}');
+  }
+
+  static Future<List<Map<String, dynamic>>> myRecharges(String uid, String token) async {
+    final body = jsonEncode({
+      'structuredQuery': {
+        'from': [
+          {'collectionId': 'recharges'}
+        ],
+        'where': {
+          'fieldFilter': {
+            'field': {'fieldPath': 'uid'},
+            'op': 'EQUAL',
+            'value': {'stringValue': uid}
+          }
+        },
+        'limit': 50
+      }
+    });
+    final r = await http
+        .post(Uri.parse('$_base:runQuery?key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('recharges ${r.statusCode}');
+    final list = (jsonDecode(r.body) as List).where((e) => e is Map && e['document'] != null).map((e) => _doc(e['document'])).toList();
+    list.sort((a, b) => ((b['createdAt'] ?? '') as String).compareTo((a['createdAt'] ?? '') as String));
+    return list;
+  }
+
   static Future<Map<String, dynamic>?> live() => _one('settings/live');
   static Future<Map<String, dynamic>?> loyalty() => _one('settings/loyalty');
 

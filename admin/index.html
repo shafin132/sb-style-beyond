@@ -119,6 +119,8 @@ function listen(){
   unsubs.push(db.collection("settings").doc("telegram").onSnapshot(function(d){S.tg=d.exists?d.data():{};if(S.tab==="promo"&&!document.activeElement.id.match(/^tg/))render()},function(){}));
   unsubs.push(db.collection("reviews").orderBy("createdAt","desc").limit(30).onSnapshot(function(s){S.reviews=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="promo")render()},function(){}));
   unsubs.push(db.collection("settings").doc("live").onSnapshot(function(d){S.live=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^lv/))render()},function(){}));
+  unsubs.push(db.collection("settings").doc("recharge").onSnapshot(function(d){S.rcfg=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^rc/))render()},function(){}));
+  unsubs.push(db.collection("recharges").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.rech=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("loyalty").onSnapshot(function(d){S.loy=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^ly/))render();else if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("returns").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.returns=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("banner").onSnapshot(function(d){S.banner=d.exists?d.data():{};render()},err));
@@ -183,7 +185,7 @@ function dash(){
   +'<div class="card"><b>অর্ডারের অবস্থা</b>'+STATUS.map(function(k){return '<div class="pr"><div class="i">'+k+'</div><b>'+bn(st[k]||0)+'</b></div>'}).join("")+'</div>'
   +'<div class="card"><b>রিসেলারদের পরিশোধ বাকি লাভ</b><div class="stat" style="margin-top:8px"><b>'+money(owed)+'</b></div></div>'
   +'<button class="btn sec" style="width:100%;margin-bottom:12px" onclick="exportCsv()">📥 এই সময়ের অর্ডার CSV ডাউনলোড</button>'
-  +partnerCard()+lowStockCard()+returnsCard()
+  +rechargeList()+partnerCard()+lowStockCard()+returnsCard()
   +'<div class="card"><b>পণ্য: '+bn(S.products.length)+' টি</b> · <span class="mut">মোট অর্ডার '+bn(S.orders.length)+'</span></div>';
 }
 function exportCsv(){
@@ -367,6 +369,7 @@ function promo(){
   +'<div class="card"><b>পেমেন্ট নম্বর (ক্রেতা এখানে টাকা পাঠাবে)</b><label>বিকাশ নম্বর</label><input id="pbk" inputmode="numeric" value="'+esc(py.bkash||"")+'" placeholder="01XXXXXXXXX"><label>নগদ নম্বর</label><input id="png" inputmode="numeric" value="'+esc(py.nagad||"")+'" placeholder="01XXXXXXXXX"><button class="btn" style="margin-top:12px" onclick="savePay()">নম্বর সেভ</button></div>'
   +slidesCard()
   +liveCard()
+  +rechargeCfgCard()
   +loyaltyCard()
   +'<div class="card"><b>🔔 টেলিগ্রামে নতুন অর্ডারের খবর</b><p class="mut" style="margin:4px 0 8px">১) টেলিগ্রামে @BotFather খুলে /newbot দিয়ে বট বানান, টোকেন পাবেন। ২) নিজের বটে একটা মেসেজ দিন। ৩) @userinfobot থেকে নিজের Id নম্বর নিন। দুটো নিচে বসান। এরপর অর্ডার এলে প্যানেল বন্ধ থাকলেও ফোনে খবর আসবে।</p><label>বট টোকেন</label><input id="tgt" value="'+esc((S.tg||{}).token||"")+'" placeholder="123456:ABC-DEF..."><label>আপনার চ্যাট Id</label><input id="tgc" inputmode="numeric" value="'+esc((S.tg||{}).chat||"")+'" placeholder="123456789"><div class="row" style="margin-top:12px"><button class="btn" onclick="saveTg()">সেভ</button><button class="btn sec" onclick="testTg()">টেস্ট মেসেজ</button></div></div>'
   +'<div class="card"><b>⭐ সাম্প্রতিক রিভিউ</b>'+((S.reviews||[]).length?(S.reviews||[]).map(function(r){return '<div class="pr"><div class="i"><b>'+esc(r.name||"")+' · '+"★".repeat(r.rating||0)+'</b><small>'+esc(r.text||"(লেখা নেই)")+'</small></div><button class="btn red sm" onclick="delReview(\''+r.id+'\')">মুছুন</button></div>'}).join(""):'<p class="mut" style="margin-top:6px">এখনও কোনো রিভিউ নেই</p>')+'</div>'
@@ -462,6 +465,25 @@ function saveManual(){
   var sub=manItems.reduce(function(x,i){return x+i.price*i.qty},0),dl=parseInt($("md").value,10)||0;
   db.collection("orders").add({customer:{name:n,phone:ph,address:ad,area:$("mz").value,source:$("ms").value},items:manItems,subtotal:sub,discount:0,delivery:dl,total:sub+dl,coupon:"",payment:$("my").value,status:"নতুন",createdAt:firebase.firestore.FieldValue.serverTimestamp()}).then(function(){toast("অর্ডার সেভ হয়েছে ✓");closeM()},err);
 }
+
+// ---------- মোবাইল রিচার্জ ----------
+function rechargeList(){
+  var r=S.rech||[],nw=r.filter(function(x){return x.status==="নতুন"}).length;
+  return '<div class="card"><b>📱 রিচার্জ অনুরোধ'+(nw?' ('+bn(nw)+' নতুন)':'')+'</b>'+(r.length?r.slice(0,15).map(function(x){
+    var done=x.status!=="নতুন";
+    return '<div class="pr" style="align-items:flex-start"><div class="i"><b>'+esc(x.operator)+' ('+esc(x.kind||"")+')</b> · <a href="tel:'+esc(x.number)+'">'+esc(x.number)+'</a> · <b style="color:var(--acc)">'+money(x.amount||0)+'</b><small>'+esc(x.payment)+' TrxID: <b>'+esc(x.trxId)+'</b> · প্রেরক '+esc(x.payPhone||"")+'<br>'+esc(x.name||"")+' · অবস্থা: <b>'+esc(x.status)+'</b></small></div>'
+    +(done?'':'<div style="display:flex;flex-direction:column;gap:4px"><button class="btn sm" onclick="setRech(\''+x.id+'\',\'সম্পন্ন\')">সম্পন্ন</button><button class="btn red sm" onclick="setRech(\''+x.id+'\',\'বাতিল\')">বাতিল</button></div>')+'</div>'
+  }).join(""):'<p class="mut" style="margin-top:6px">কোনো অনুরোধ নেই</p>')+'</div>';
+}
+function setRech(id,st){db.collection("recharges").doc(id).update({status:st}).then(function(){toast("আপডেট হয়েছে ✓")},err)}
+function rechargeCfgCard(){
+  var c=S.rcfg||{};
+  return '<div class="card"><b>📱 মোবাইল রিচার্জ সেবা</b><p class="mut" style="margin:4px 0 8px">নতুন অনুরোধ টেলিগ্রামে আসবে। আপনি নিজের ফোন থেকে রিচার্জ করে এখানে "সম্পন্ন" দেবেন।</p>'
+  +'<label>ক্রেতাকে দেখানোর নোট (ঐচ্ছিক)</label><input id="rcn" value="'+esc(c.note||"")+'" placeholder="যেমন: সকাল ১০টা – রাত ১০টা চালু">'
+  +'<div class="row" style="margin-top:12px"><button class="btn" onclick="saveRech(true)">সেবা চালু</button><button class="btn sec" onclick="saveRech(false)">সেবা বন্ধ</button></div>'
+  +'<p class="mut" style="margin-top:8px">এখন: '+(c.on===false?'<b style="color:var(--red)">বন্ধ</b>':'চালু')+'</p></div>';
+}
+function saveRech(on){db.collection("settings").doc("recharge").set({on:on,note:$("rcn").value.trim()}).then(function(){toast(on?"চালু ✓":"বন্ধ করা হয়েছে")},err)}
 function saveTg(){db.collection("settings").doc("telegram").set({token:$("tgt").value.trim(),chat:$("tgc").value.trim()}).then(function(){toast("সেভ হয়েছে ✓")},err)}
 function testTg(){
   var t=$("tgt").value.trim(),c=$("tgc").value.trim();if(!t||!c){toast("টোকেন ও চ্যাট Id দিন");return}
