@@ -61,6 +61,12 @@ class Text extends StatelessWidget {
 }
 
 const _dict = <String, String>{
+  "🪙 এই পণ্য কিনলে প্রতি পিসে": "🪙 Buying this product earns you",
+  "কয়েন পাবেন": "coins per piece",
+  "কয়েন": "coins",
+  "কয়েন ব্যালেন্স": "Coin balance",
+  "কয়েন-চিহ্নিত পণ্য কিনলে অর্ডার ডেলিভারড হলে কয়েন জমা হয়।": "Buy coin products and coins are added when the order is delivered.",
+  "ওয়ালেট ও কয়েন ব্যালেন্স দেখতে চাপুন": "Tap to view wallet & coin balance",
   "আমার ওয়ালেট আইডি": "My wallet ID",
   "💸 আইডি দিয়ে টাকা পাঠান": "💸 Send money by ID",
   "যাকে পাঠাবেন তার ৯ ডিজিটের ওয়ালেট আইডি দিন। পাঠানোর পর ফেরত আনা যায় না।": "Enter the 9-digit wallet ID of the person. Transfers cannot be reversed.",

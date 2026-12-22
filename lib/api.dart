@@ -229,6 +229,13 @@ class Api {
     return b is int ? b : 0;
   }
 
+  /// [টাকার ব্যালেন্স, কয়েন]
+  static Future<List<int>> walletInfo(String uid, String token) async {
+    final d = await _get('wallets/$uid', token);
+    final b = d?['balance'], c = d?['coins'];
+    return [b is int ? b : 0, c is int ? c : 0];
+  }
+
   static Future<void> addTopup(Map<String, dynamic> data, String token) async {
     final body = jsonEncode({'fields': data.map((k, v) => MapEntry(k, _encode(v)))});
     final r = await http

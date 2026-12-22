@@ -252,10 +252,15 @@ function setStatus(id){
   if(sign){(o.items||[]).forEach(function(i){var p=S.products.filter(function(x){return x.id===i.productId})[0];
     if(p&&p.stock&&p.stock[i.size]!==undefined){var k=p.id+"|"+i.size;acc[k]=(acc[k]||0)+sign*(i.qty||0)}});
     Object.keys(acc).forEach(function(k){var a=k.split("|"),u={};u["stock."+a[1]]=firebase.firestore.FieldValue.increment(acc[k]);b.update(db.collection("products").doc(a[0]),u)})}
+  var coinMsg="";
+  if(ns==="ডেলিভারড"&&!o.coinsGiven&&o.uid&&!o.reseller){
+    var ct=0;(o.items||[]).forEach(function(i){var p=S.products.filter(function(x){return x.id===i.productId})[0];if(p&&p.coins>0)ct+=p.coins*(i.qty||0)});
+    if(ct>0){up.coinsGiven=ct;b.set(db.collection("wallets").doc(o.uid),{coins:firebase.firestore.FieldValue.increment(ct),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});coinMsg=" · ক্রেতা "+ct+" কয়েন পেল 🪙"}
+  }
   b.update(db.collection("orders").doc(id),up);
   var lim=lowLimit(),warn=[];
   if(sign<0)Object.keys(acc).forEach(function(k){var a=k.split("|"),p=S.products.filter(function(x){return x.id===a[0]})[0];if(p&&p.stock){var left=(p.stock[a[1]]||0)+acc[k];if(left<=lim)warn.push("• "+p.name+" ("+a[1]+"): "+(left<=0?"শেষ":left+" পিস বাকি"))}});
-  b.commit().then(function(){toast("স্ট্যাটাস আপডেট হয়েছে ✓");closeM();if(warn.length)tgSend("⚠️ স্টক কমে গেছে!\n"+warn.join("\n"))},err);
+  b.commit().then(function(){toast("স্ট্যাটাস আপডেট হয়েছে ✓"+coinMsg);closeM();if(warn.length)tgSend("⚠️ স্টক কমে গেছে!\n"+warn.join("\n"))},err);
 }
 
 // ---------- পণ্য ----------
@@ -277,6 +282,7 @@ function editProd(id){
   +'<label>নাম</label><input id="pn" value="'+esc(p.name)+'">'
   +'<div class="row"><div><label>ক্যাটাগরি</label><select id="pc">'+CATS.map(function(c){return '<option'+(c===p.cat?" selected":"")+'>'+c+'</option>'}).join("")+'</select></div><div><label>দাম (৳)</label><input id="pp" type="number" inputmode="numeric" value="'+esc(p.price)+'"></div></div>'
   +'<div class="row"><div><label>ইমোজি (ছবি না থাকলে)</label><input id="pe" value="'+esc(p.emoji)+'"></div><div><label>ব্যাকগ্রাউন্ড রং</label><input id="pb" type="color" value="'+esc(p.bg||"#fde8d7")+'" style="padding:3px;height:44px"></div></div>'
+  +'<label>🪙 কয়েন (কিনলে প্রতি পিসে ক্রেতা যত কয়েন পাবে)</label><input id="pcoin" type="number" inputmode="numeric" value="'+esc(p.coins||"")+'" placeholder="ফাঁকা = কয়েন নেই">'
   +'<div class="row"><div><label>⚡ অফার দাম (৳) — ফ্ল্যাশ সেল</label><input id="psp" type="number" inputmode="numeric" value="'+esc(p.salePrice||"")+'" placeholder="ফাঁকা = অফার নেই"></div><div><label>অফার শেষ হবে</label><input id="pse" type="datetime-local" value="'+esc(p.saleEnd&&p.saleEnd.toDate?new Date(p.saleEnd.toDate().getTime()-p.saleEnd.toDate().getTimezoneOffset()*60000).toISOString().slice(0,16):"")+'"></div></div>'
   +'<label>রিসেলার দাম (৳) — ফাঁকা রাখলে রিসেলারদের কাছে দেখাবে না</label><input id="pw" type="number" inputmode="numeric" value="'+(id&&S.wholesale[id]!==undefined?esc(S.wholesale[id]):"")+'">'
   +'<label>পণ্যের ছবি (সর্বোচ্চ ১০টি, প্রথমটি মূল ছবি)</label>'
@@ -331,6 +337,7 @@ function saveProd(id){
   SZ.forEach(function(z){if($("zc_"+z).checked){var n=parseInt($("zn_"+z).value,10);if(isNaN(n)||n<0){bad=true}else stock[z]=n}});
   if(bad){toast("টিক দেওয়া সাইজের স্টক সংখ্যা দিন");return}
   var d={name:$("pn").value.trim(),cat:$("pc").value,price:parseInt($("pp").value,10)||0,emoji:$("pe").value||"👕",bg:$("pb").value,images:curImgs.slice(),image:curImgs[0]||"",colors:curCols.slice(),stock:stock,desc:$("pd").value.trim(),active:$("pa").checked};
+  var cn=parseInt($("pcoin").value,10);if(cn>0)d.coins=cn;else if(id)d.coins=firebase.firestore.FieldValue.delete();
   var sp=parseInt($("psp").value,10),se=$("pse").value;
   if(sp>0&&se){if(sp>=d.price){toast("অফার দাম আসল দামের চেয়ে কম হতে হবে");return}d.salePrice=sp;d.saleEnd=firebase.firestore.Timestamp.fromDate(new Date(se))}
   else if(id){d.salePrice=firebase.firestore.FieldValue.delete();d.saleEnd=firebase.firestore.FieldValue.delete()}

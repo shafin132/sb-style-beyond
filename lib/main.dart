@@ -112,8 +112,9 @@ class Product {
   final List<String> colors;
   final int oldPrice; // অফার চলাকালে আসল দাম (০ = অফার নেই)
   final DateTime? saleEnd;
+  final int coins; // কিনলে প্রতি পিসে যত কয়েন
   const Product(this.id, this.name, this.cat, this.price, this.emoji, this.bg, this.desc,
-      [this.image = '', this.stock = const {}, this.colors = const [], this.oldPrice = 0, this.saleEnd]);
+      [this.image = '', this.stock = const {}, this.colors = const [], this.oldPrice = 0, this.saleEnd, this.coins = 0]);
 
   bool get onSale => oldPrice > 0 && saleEnd != null && saleEnd!.isAfter(DateTime.now());
 
@@ -148,6 +149,7 @@ class Product {
       m['colors'] is List ? (m['colors'] as List).map((e) => e.toString()).toList() : const <String>[],
       sale ? base : 0,
       sale ? se : null,
+      ((m['coins'] ?? 0) as num).toInt(),
     );
   }
 }
@@ -979,6 +981,13 @@ class _ProductPageState extends State<ProductPage> {
         ]),
         if (p.onSale) SaleTimer(p.saleEnd!),
         const SizedBox(height: 8),
+        if (p.coins > 0)
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(color: const Color(0xFFFFF4D6), borderRadius: BorderRadius.circular(12)),
+            child: Text('🪙 এই পণ্য কিনলে প্রতি পিসে ${bn(p.coins)} কয়েন পাবেন', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF8A6A12))),
+          ),
         Text(p.desc, style: const TextStyle(color: kMuted, height: 1.5)),
         const SizedBox(height: 16),
         const Text('সাইজ', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -4027,7 +4036,7 @@ class _WalletPageState extends State<WalletPage> {
   String pay = '';
   Map<String, dynamic> payInfo = {};
   List<Map<String, dynamic>> hist = [], wds = [];
-  int balance = 0;
+  int balance = 0, coins = 0;
   bool loaded = false, sending = false, wdSending = false;
   String error = '', wdError = '';
   final wdAmtC = TextEditingController();
@@ -4066,7 +4075,9 @@ class _WalletPageState extends State<WalletPage> {
     try {
       final t = await auth.token();
       if (t != null) {
-        balance = await Api.walletBalance(auth.uid, t);
+        final wi = await Api.walletInfo(auth.uid, t);
+        balance = wi[0];
+        coins = wi[1];
         hist = await Api.myTopups(auth.uid, t);
         wds = await Api.myWithdrawals(auth.uid, t);
         pid = (await Api.ensurePid(auth.uid, auth.name, t)) ?? pid;
@@ -4252,6 +4263,22 @@ class _WalletPageState extends State<WalletPage> {
                         const SizedBox(height: 8),
                         const Text('এই ব্যালেন্স SB Style Beyond-এ কেনাকাটায় খরচ করা যাবে, অথবা আইডি দিয়ে অন্য অ্যাকাউন্টে পাঠানো যাবে।',
                             style: TextStyle(color: Color(0xFFE9D7B0), fontSize: 12.5, height: 1.5)),
+                      ]),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(color: const Color(0xFFFFF4D6), borderRadius: BorderRadius.circular(18)),
+                      child: Row(children: [
+                        const Text('🪙', style: TextStyle(fontSize: 30)),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Text('কয়েন ব্যালেন্স', style: TextStyle(color: Color(0xFF8A6A12))),
+                            Text('${bn(coins)} কয়েন', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 24, color: Color(0xFF8A6A12))),
+                            const Text('কয়েন-চিহ্নিত পণ্য কিনলে অর্ডার ডেলিভারড হলে কয়েন জমা হয়।', style: TextStyle(fontSize: 12, color: kMuted, height: 1.4)),
+                          ]),
+                        ),
                       ]),
                     ),
                     const SizedBox(height: 12),
@@ -4486,7 +4513,7 @@ class WalletPeek extends StatefulWidget {
 }
 
 class _WalletPeekState extends State<WalletPeek> {
-  int? bal;
+  int? bal, coin;
   bool busy = false;
   Timer? timer;
 
@@ -4500,7 +4527,10 @@ class _WalletPeekState extends State<WalletPeek> {
     if (busy) return;
     if (bal != null) {
       timer?.cancel();
-      setState(() => bal = null);
+      setState(() {
+        bal = null;
+        coin = null;
+      });
       return;
     }
     if (!auth.loggedIn) {
@@ -4508,15 +4538,20 @@ class _WalletPeekState extends State<WalletPeek> {
       return;
     }
     setState(() => busy = true);
-    int? v;
+    int? v, c;
     try {
       final t = await auth.token();
-      if (t != null) v = await Api.walletBalance(auth.uid, t);
+      if (t != null) {
+        final w = await Api.walletInfo(auth.uid, t);
+        v = w[0];
+        c = w[1];
+      }
     } catch (_) {}
     if (!mounted) return;
     setState(() {
       busy = false;
       bal = v;
+      coin = c;
     });
     if (v == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('তথ্য আনা যায়নি, ইন্টারনেট দেখে আবার চেষ্টা করুন')));
@@ -4524,7 +4559,12 @@ class _WalletPeekState extends State<WalletPeek> {
     }
     timer?.cancel();
     timer = Timer(const Duration(seconds: 8), () {
-      if (mounted) setState(() => bal = null);
+      if (mounted) {
+        setState(() {
+          bal = null;
+          coin = null;
+        });
+      }
     });
   }
 
@@ -4546,7 +4586,7 @@ class _WalletPeekState extends State<WalletPeek> {
                 Expanded(
                   child: busy
                       ? const Align(alignment: Alignment.centerLeft, child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
-                      : Text(bal == null ? 'ওয়ালেট ব্যালেন্স দেখতে চাপুন' : 'ব্যালেন্স: ${money(bal!)}',
+                      : Text(bal == null ? 'ওয়ালেট ও কয়েন ব্যালেন্স দেখতে চাপুন' : 'ব্যালেন্স: ${money(bal!)}  ·  🪙 ${bn(coin ?? 0)} কয়েন',
                           style: TextStyle(fontWeight: FontWeight.bold, color: bal == null ? kMuted : kGold)),
                 ),
                 Icon(bal == null ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20, color: kMuted),
