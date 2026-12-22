@@ -61,6 +61,9 @@ class Text extends StatelessWidget {
 }
 
 const _dict = <String, String>{
+  "ওয়ালেট ব্যালেন্স দেখতে চাপুন": "Tap to view wallet balance",
+  "ব্যালেন্স:": "Balance:",
+  "+ টাকা": "+ Add money",
   "দেবে": "pays",
   "হওয়ার": "of becoming a",
   "টাকা": "money",

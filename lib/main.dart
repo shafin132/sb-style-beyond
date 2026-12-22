@@ -633,6 +633,7 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
       const SliverToBoxAdapter(child: LiveStrip()),
+      const SliverToBoxAdapter(child: WalletPeek()),
       const SliverToBoxAdapter(child: BannerCarousel()),
       const SliverToBoxAdapter(child: PollSection()),
       SliverToBoxAdapter(
@@ -4310,6 +4311,93 @@ class _WalletPageState extends State<WalletPage> {
                     ],
                   ]),
                 ),
+    );
+  }
+}
+
+
+/// হোমে ওয়ালেট ব্যালেন্স: বিকাশের মতো চাপ দিলে ব্যালেন্স দেখায়, কিছুক্ষণ পর আবার লুকায়
+class WalletPeek extends StatefulWidget {
+  const WalletPeek({super.key});
+  @override
+  State<WalletPeek> createState() => _WalletPeekState();
+}
+
+class _WalletPeekState extends State<WalletPeek> {
+  int? bal;
+  bool busy = false;
+  Timer? timer;
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> peek() async {
+    if (busy) return;
+    if (bal != null) {
+      timer?.cancel();
+      setState(() => bal = null);
+      return;
+    }
+    if (!auth.loggedIn) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => const AuthPage()));
+      return;
+    }
+    setState(() => busy = true);
+    int? v;
+    try {
+      final t = await auth.token();
+      if (t != null) v = await Api.walletBalance(auth.uid, t);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      bal = v;
+    });
+    if (v == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('তথ্য আনা যায়নি, ইন্টারনেট দেখে আবার চেষ্টা করুন')));
+      return;
+    }
+    timer?.cancel();
+    timer = Timer(const Duration(seconds: 8), () {
+      if (mounted) setState(() => bal = null);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Row(children: [
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: peek,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: kGold.withOpacity(0.4))),
+              child: Row(children: [
+                const Text('💰', style: TextStyle(fontSize: 20)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: busy
+                      ? const Align(alignment: Alignment.centerLeft, child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
+                      : Text(bal == null ? 'ওয়ালেট ব্যালেন্স দেখতে চাপুন' : 'ব্যালেন্স: ${money(bal!)}',
+                          style: TextStyle(fontWeight: FontWeight.bold, color: bal == null ? kMuted : kGold)),
+                ),
+                Icon(bal == null ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20, color: kMuted),
+              ]),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton(
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletPage())),
+          child: const Text('+ টাকা'),
+        ),
+      ]),
     );
   }
 }
