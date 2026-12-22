@@ -118,6 +118,7 @@ function listen(){
   unsubs.push(db.collection("settings").doc("banners").onSnapshot(function(d){S.slides=d.exists?(d.data().slides||[]):[];curSlides=S.slides.map(function(s){return Object.assign({},s)});render()},err));
   unsubs.push(db.collection("settings").doc("telegram").onSnapshot(function(d){S.tg=d.exists?d.data():{};if(S.tab==="promo"&&!document.activeElement.id.match(/^tg/))render()},function(){}));
   unsubs.push(db.collection("reviews").orderBy("createdAt","desc").limit(30).onSnapshot(function(s){S.reviews=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="promo")render()},function(){}));
+  unsubs.push(db.collection("settings").doc("wallet").onSnapshot(function(d){S.wcfg=d.exists?d.data():{};if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("live").onSnapshot(function(d){S.live=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^lv/))render()},function(){}));
   unsubs.push(db.collection("settings").doc("recharge").onSnapshot(function(d){S.rcfg=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^rc/))render()},function(){}));
   unsubs.push(db.collection("recharges").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.rech=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
@@ -191,7 +192,7 @@ function dash(){
   +'<div class="card"><b>অর্ডারের অবস্থা</b>'+STATUS.map(function(k){return '<div class="pr"><div class="i">'+k+'</div><b>'+bn(st[k]||0)+'</b></div>'}).join("")+'</div>'
   +'<div class="card"><b>রিসেলারদের পরিশোধ বাকি লাভ</b><div class="stat" style="margin-top:8px"><b>'+money(owed)+'</b></div></div>'
   +'<button class="btn sec" style="width:100%;margin-bottom:12px" onclick="exportCsv()">📥 এই সময়ের অর্ডার CSV ডাউনলোড</button>'
-  +withdrawCard()+walletCard()+rechargeList()+partnerCard()+lowStockCard()+returnsCard()
+  +walletCfgCard()+withdrawCard()+walletCard()+rechargeList()+partnerCard()+lowStockCard()+returnsCard()
   +'<div class="card"><b>পণ্য: '+bn(S.products.length)+' টি</b> · <span class="mut">মোট অর্ডার '+bn(S.orders.length)+'</span></div>';
 }
 function exportCsv(){
@@ -433,6 +434,11 @@ function partnerCard(){
     return '<div class="pr"><div class="i"><b>'+esc(c.owner)+'</b> · '+esc(c.code)+'<small>'+bn(os.length)+' অর্ডার · বিক্রি '+money(sales)+'</small></div><b>'+money(Math.round(sales*(c.commission||0)/100))+'</b></div>'}).join("")+'</div>';
 }
 // ---------- লাইভ ----------
+function walletCfgCard(){
+  var c=S.wcfg||{};
+  return '<div class="card"><b>💰 ওয়ালেট সেটিং</b><p class="mut" style="margin:4px 0 8px">টাকা তোলা (বিকাশ/নগদে) এখন: '+(c.withdrawOn?'<b style="color:var(--red)">চালু</b>':'<b>বন্ধ</b>')+'. ক্রেতারা আইডি দিয়ে নিজেদের মধ্যে টাকা পাঠাতে পারে।</p><div class="row"><button class="btn" onclick="saveWcfg(true)">তোলা চালু করুন</button><button class="btn sec" onclick="saveWcfg(false)">তোলা বন্ধ করুন</button></div></div>';
+}
+function saveWcfg(on){db.collection("settings").doc("wallet").set({withdrawOn:on}).then(function(){toast(on?"টাকা তোলা চালু ✓":"টাকা তোলা বন্ধ")},err)}
 function liveCard(){
   var l=S.live||{};
   return '<div class="card"><b>🔴 ফেসবুক লাইভ (হোমে লাল স্ট্রিপ)</b><p class="mut" style="margin:4px 0 8px">লাইভ শুরুর আগে চালু করুন, শেষ হলে বন্ধ। চাপলে ক্রেতা আপনার লাইভে যাবে।</p>'

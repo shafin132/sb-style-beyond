@@ -1,0 +1,48 @@
+    match /walletIds/{pid} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && pid.matches('[1-9][0-9]{8}')
+        && request.resource.data.keys().hasOnly(['uid','name'])
+        && request.resource.data.uid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.pid == pid;
+      allow update, delete: if false;
+    }
+    match /wallets/{uid} {
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['balance','pid','name'])
+        && request.resource.data.balance == 0
+        && request.resource.data.pid is string
+        && getAfter(/databases/$(database)/documents/walletIds/$(request.resource.data.pid)).data.uid == uid;
+      allow update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pid','name'])
+        && !('pid' in resource.data)
+        && request.resource.data.pid is string
+        && getAfter(/databases/$(database)/documents/walletIds/$(request.resource.data.pid)).data.uid == uid;
+      allow update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','lastTransfer','updatedAt'])
+        && request.resource.data.balance >= 0
+        && request.resource.data.lastTransfer is string
+        && !exists(/databases/$(database)/documents/transfers/$(request.resource.data.lastTransfer))
+        && getAfter(/databases/$(database)/documents/transfers/$(request.resource.data.lastTransfer)).data.from == uid
+        && resource.data.balance - request.resource.data.balance == getAfter(/databases/$(database)/documents/transfers/$(request.resource.data.lastTransfer)).data.amount;
+      allow update: if request.auth != null && request.auth.uid != uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','lastIn','updatedAt'])
+        && request.resource.data.lastIn is string
+        && !exists(/databases/$(database)/documents/transfers/$(request.resource.data.lastIn))
+        && getAfter(/databases/$(database)/documents/transfers/$(request.resource.data.lastIn)).data.to == uid
+        && request.resource.data.balance - resource.data.balance == getAfter(/databases/$(database)/documents/transfers/$(request.resource.data.lastIn)).data.amount;
+    }
+    match /transfers/{tid} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['from','to','fromName','toName','fromPid','toPid','amount','createdAt'])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.to != request.auth.uid
+        && request.resource.data.amount is int
+        && request.resource.data.amount >= 10 && request.resource.data.amount <= 5000
+        && get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balance >= request.resource.data.amount
+        && getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.lastTransfer == tid
+        && getAfter(/databases/$(database)/documents/wallets/$(request.resource.data.to)).data.lastIn == tid
+        && getAfter(/databases/$(database)/documents/walletIds/$(request.resource.data.toPid)).data.uid == request.resource.data.to;
+      allow read: if request.auth != null && (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid || isAdmin());
+      allow update, delete: if isAdmin();
+    }

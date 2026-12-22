@@ -4034,6 +4034,13 @@ class _WalletPageState extends State<WalletPage> {
   final wdNumC = TextEditingController();
   final wdForm = GlobalKey<FormState>();
   String wdMethod = 'bKash';
+  String pid = '';
+  bool wdOn = false, trSending = false;
+  String trError = '';
+  List<Map<String, dynamic>> trs = [];
+  final trIdC = TextEditingController();
+  final trAmtC = TextEditingController();
+  final trForm = GlobalKey<FormState>();
 
   String numberOf(String m) => ((m == 'bKash' ? payInfo['bkash'] : payInfo['nagad']) ?? '').toString();
   List<String> get methods => [if (numberOf('bKash').isNotEmpty) 'bKash', if (numberOf('Nagad').isNotEmpty) 'Nagad'];
@@ -4062,9 +4069,76 @@ class _WalletPageState extends State<WalletPage> {
         balance = await Api.walletBalance(auth.uid, t);
         hist = await Api.myTopups(auth.uid, t);
         wds = await Api.myWithdrawals(auth.uid, t);
+        pid = (await Api.ensurePid(auth.uid, auth.name, t)) ?? pid;
+        trs = await Api.myTransfers(auth.uid, t);
+        wdOn = (await Api.walletCfg())?['withdrawOn'] == true;
       }
     } catch (_) {}
     if (mounted) setState(() {});
+  }
+
+  String fmtPid(String p) => p.length == 9 ? '${p.substring(0, 3)} ${p.substring(3, 6)} ${p.substring(6)}' : p;
+
+  Future<void> doTransfer() async {
+    if (!trForm.currentState!.validate()) return;
+    final id = trIdC.text.replaceAll(RegExp(r'\s'), '');
+    final amt = int.parse(trAmtC.text.trim());
+    if (id == pid) {
+      setState(() => trError = 'নিজের আইডিতে পাঠানো যাবে না');
+      return;
+    }
+    if (amt > balance) {
+      setState(() => trError = 'ব্যালেন্সে এত টাকা নেই');
+      return;
+    }
+    setState(() {
+      trSending = true;
+      trError = '';
+    });
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      final to = await Api.lookupPid(id, t);
+      if (to == null) {
+        setState(() {
+          trSending = false;
+          trError = 'এই আইডি পাওয়া যায়নি';
+        });
+        return;
+      }
+      final toName = '${to['name'] ?? ''}';
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('টাকা পাঠাবেন?'),
+          content: Text('প্রাপক: ${toName.isEmpty ? id : toName}\nআইডি: ${fmtPid(id)}\nপরিমাণ: ${money(amt)}'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('বাতিল')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('পাঠান')),
+          ],
+        ),
+      );
+      if (ok != true) {
+        setState(() => trSending = false);
+        return;
+      }
+      await Api.transfer(
+          from: auth.uid, fromName: auth.name, fromPid: pid, to: '${to['uid']}', toName: toName, toPid: id, amount: amt, token: t);
+      trIdC.clear();
+      trAmtC.clear();
+      if (mounted) {
+        setState(() => trSending = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${money(amt)} পাঠানো হয়েছে ✓')));
+      }
+      load();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          trSending = false;
+          trError = 'পাঠানো যায়নি, আবার চেষ্টা করুন';
+        });
+      }
+    }
   }
 
   Future<void> submitWd() async {
@@ -4176,10 +4250,91 @@ class _WalletPageState extends State<WalletPage> {
                         const SizedBox(height: 4),
                         Text(money(balance), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 32)),
                         const SizedBox(height: 8),
-                        const Text('এই ব্যালেন্স SB Style Beyond-এ কেনাকাটায় খরচ করা যাবে, অথবা নিচের আবেদনে তুলে নেওয়া যাবে। অন্যকে পাঠানো যাবে না।',
+                        const Text('এই ব্যালেন্স SB Style Beyond-এ কেনাকাটায় খরচ করা যাবে, অথবা আইডি দিয়ে অন্য অ্যাকাউন্টে পাঠানো যাবে।',
                             style: TextStyle(color: Color(0xFFE9D7B0), fontSize: 12.5, height: 1.5)),
                       ]),
                     ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                      child: Row(children: [
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Text('আমার ওয়ালেট আইডি', style: TextStyle(color: kMuted, fontSize: 12)),
+                            Text(pid.isEmpty ? '...' : fmtPid(pid), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22, letterSpacing: 1.5, color: kGold)),
+                          ]),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.copy),
+                          onPressed: pid.isEmpty
+                              ? null
+                              : () {
+                                  Clipboard.setData(ClipboardData(text: pid));
+                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('কপি হয়েছে')));
+                                },
+                        ),
+                      ]),
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+                      child: Form(
+                        key: trForm,
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Text('💸 আইডি দিয়ে টাকা পাঠান', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                          const SizedBox(height: 4),
+                          const Text('যাকে পাঠাবেন তার ৯ ডিজিটের ওয়ালেট আইডি দিন। পাঠানোর পর ফেরত আনা যায় না।',
+                              style: TextStyle(color: kMuted, fontSize: 12.5, height: 1.5)),
+                          const SizedBox(height: 10),
+                          TextFormField(
+                            controller: trIdC,
+                            decoration: _deco('প্রাপকের ৯ ডিজিটের আইডি'),
+                            keyboardType: TextInputType.number,
+                            validator: (v) => RegExp(r'^[1-9]\d{8}$').hasMatch((v ?? '').replaceAll(RegExp(r'\s'), '')) ? null : tr('৯ ডিজিটের সঠিক আইডি দিন'),
+                          ),
+                          const SizedBox(height: 10),
+                          TextFormField(
+                            controller: trAmtC,
+                            decoration: _deco('কত টাকা (৳১০ – ৳৫০০০)'),
+                            keyboardType: TextInputType.number,
+                            validator: (v) {
+                              final n = int.tryParse((v ?? '').trim());
+                              return n != null && n >= 10 && n <= 5000 ? null : tr('১০ থেকে ৫০০০ টাকার মধ্যে দিন');
+                            },
+                          ),
+                          if (trError.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(trError, style: const TextStyle(color: Color(0xFFB3261E)))),
+                          const SizedBox(height: 12),
+                          FilledButton(
+                            onPressed: trSending || pid.isEmpty ? null : doTransfer,
+                            child: trSending
+                                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                                : const Text('টাকা পাঠান'),
+                          ),
+                        ]),
+                      ),
+                    ),
+                    if (trs.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      const Text('পাঠানো ও পাওয়া', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      const SizedBox(height: 8),
+                      for (final h in trs.take(15))
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                          child: Row(children: [
+                            Expanded(
+                              child: Text(
+                                  h['from'] == auth.uid ? 'পাঠিয়েছেন: ${h['toName'] ?? ''}\nআইডি ${h['toPid']}' : 'পেয়েছেন: ${h['fromName'] ?? ''}\nআইডি ${h['fromPid']}',
+                                  style: const TextStyle(height: 1.5)),
+                            ),
+                            Text('${h['from'] == auth.uid ? '-' : '+'}${money((h['amount'] ?? 0) as int)}',
+                                style: TextStyle(fontWeight: FontWeight.bold, color: h['from'] == auth.uid ? Colors.red : Colors.green)),
+                          ]),
+                        ),
+                    ],
                     const SizedBox(height: 18),
                     const Text('ওয়ালেটে টাকা যোগ করুন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                     const SizedBox(height: 8),
@@ -4235,6 +4390,13 @@ class _WalletPageState extends State<WalletPage> {
                       ),
                     ],
                     const SizedBox(height: 22),
+                    if (!wdOn)
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+                        child: const Text('🏧 বিকাশ/নগদে টাকা তোলার সুবিধা শীঘ্রই চালু হবে।', style: TextStyle(color: kMuted, height: 1.5)),
+                      )
+                    else
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),

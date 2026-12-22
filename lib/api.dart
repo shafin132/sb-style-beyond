@@ -333,6 +333,150 @@ class Api {
     notifyOrder(order);
   }
 
+
+  // ---- ওয়ালেট আইডি ও ট্রান্সফার ----
+  static Future<Map<String, dynamic>?> walletCfg() => _one('settings/wallet');
+
+  static Future<void> _commit(List<Map<String, dynamic>> writes, String token) async {
+    final r = await http
+        .post(Uri.parse('$_base:commit?key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: jsonEncode({'writes': writes}))
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('commit ${r.statusCode}');
+  }
+
+  /// ৯ ডিজিটের ওয়ালেট আইডি; না থাকলে বানায়
+  static Future<String?> ensurePid(String uid, String name, String token) async {
+    final w = await _get('wallets/$uid', token);
+    final cur = w?['pid'];
+    if (cur is String && cur.length == 9) return cur;
+    final root = 'projects/$kProjectId/databases/(default)/documents';
+    final rnd = Random.secure();
+    for (var i = 0; i < 6; i++) {
+      final pid = '${1 + rnd.nextInt(9)}${List.generate(8, (_) => rnd.nextInt(10)).join()}';
+      try {
+        await _commit([
+          {
+            'update': {
+              'name': '$root/walletIds/$pid',
+              'fields': {'uid': _encode(uid), 'name': _encode(name)}
+            },
+            'currentDocument': {'exists': false}
+          },
+          if (w == null)
+            {
+              'update': {
+                'name': '$root/wallets/$uid',
+                'fields': {'balance': _encode(0), 'pid': _encode(pid), 'name': _encode(name)}
+              },
+              'currentDocument': {'exists': false}
+            }
+          else
+            {
+              'update': {
+                'name': '$root/wallets/$uid',
+                'fields': {'pid': _encode(pid), 'name': _encode(name)}
+              },
+              'updateMask': {
+                'fieldPaths': ['pid', 'name']
+              },
+              'currentDocument': {'exists': true}
+            }
+        ], token);
+        return pid;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  static Future<Map<String, dynamic>?> lookupPid(String pid, String token) => _get('walletIds/$pid', token);
+
+  /// from থেকে to-তে amount টাকা ট্রান্সফার (এক কমিটে)
+  static Future<void> transfer(
+      {required String from, required String fromName, required String fromPid, required String to, required String toName, required String toPid, required int amount, required String token}) async {
+    final id = newId();
+    final root = 'projects/$kProjectId/databases/(default)/documents';
+    await _commit([
+      {
+        'update': {
+          'name': '$root/transfers/$id',
+          'fields': {
+            'from': _encode(from),
+            'to': _encode(to),
+            'fromName': _encode(fromName),
+            'toName': _encode(toName),
+            'fromPid': _encode(fromPid),
+            'toPid': _encode(toPid),
+            'amount': _encode(amount),
+            'createdAt': _encode(DateTime.now()),
+          }
+        },
+        'currentDocument': {'exists': false}
+      },
+      {
+        'update': {
+          'name': '$root/wallets/$from',
+          'fields': {'lastTransfer': _encode(id), 'updatedAt': _encode(DateTime.now())}
+        },
+        'updateMask': {
+          'fieldPaths': ['lastTransfer', 'updatedAt']
+        },
+        'updateTransforms': [
+          {
+            'fieldPath': 'balance',
+            'increment': {'integerValue': '${-amount}'}
+          }
+        ],
+        'currentDocument': {'exists': true}
+      },
+      {
+        'update': {
+          'name': '$root/wallets/$to',
+          'fields': {'lastIn': _encode(id), 'updatedAt': _encode(DateTime.now())}
+        },
+        'updateMask': {
+          'fieldPaths': ['lastIn', 'updatedAt']
+        },
+        'updateTransforms': [
+          {
+            'fieldPath': 'balance',
+            'increment': {'integerValue': '$amount'}
+          }
+        ],
+        'currentDocument': {'exists': true}
+      }
+    ], token);
+  }
+
+  static Future<List<Map<String, dynamic>>> myTransfers(String uid, String token) async {
+    final all = <Map<String, dynamic>>[];
+    for (final f in ['from', 'to']) {
+      final body = jsonEncode({
+        'structuredQuery': {
+          'from': [
+            {'collectionId': 'transfers'}
+          ],
+          'where': {
+            'fieldFilter': {
+              'field': {'fieldPath': f},
+              'op': 'EQUAL',
+              'value': {'stringValue': uid}
+            }
+          },
+          'limit': 30
+        }
+      });
+      final r = await http
+          .post(Uri.parse('$_base:runQuery?key=$kApiKey'),
+              headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+          .timeout(_timeout);
+      if (r.statusCode != 200) throw Exception('transfers ${r.statusCode}');
+      all.addAll((jsonDecode(r.body) as List).where((e) => e is Map && e['document'] != null).map((e) => _doc(e['document'])));
+    }
+    all.sort((a, b) => ((b['createdAt'] ?? '') as String).compareTo((a['createdAt'] ?? '') as String));
+    return all;
+  }
+
   // ---- ডিজাইন ভোট ----
   static Future<List<Map<String, dynamic>>> polls() async {
     final body = jsonEncode({
