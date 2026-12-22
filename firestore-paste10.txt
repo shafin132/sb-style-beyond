@@ -1,0 +1,14 @@
+    match /polls/{pid} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /pollVotes/{vid} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && vid == request.resource.data.pollId + '_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['pollId','uid','choice','createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.choice is int
+        && request.resource.data.choice >= 0 && request.resource.data.choice <= 2;
+      allow update, delete: if isAdmin();
+    }

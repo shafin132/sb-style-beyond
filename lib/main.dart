@@ -623,6 +623,7 @@ class _HomePageState extends State<HomePage> {
       ),
       const SliverToBoxAdapter(child: LiveStrip()),
       const SliverToBoxAdapter(child: BannerCarousel()),
+      const SliverToBoxAdapter(child: PollSection()),
       SliverToBoxAdapter(
         child: SizedBox(
           height: 44,
@@ -3808,6 +3809,138 @@ class _RechargePageState extends State<RechargePage> {
                     ],
                   ]),
                 ),
+    );
+  }
+}
+
+
+// ---------- ডিজাইন ভোট ----------
+class PollSection extends StatefulWidget {
+  const PollSection({super.key});
+  @override
+  State<PollSection> createState() => _PollSectionState();
+}
+
+class _PollSectionState extends State<PollSection> {
+  List<Map<String, dynamic>> polls = [];
+
+  @override
+  void initState() {
+    super.initState();
+    Api.polls().then((l) {
+      if (mounted) setState(() => polls = l.take(2).toList());
+    }).catchError((_) {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (polls.isEmpty) return const SizedBox.shrink();
+    return Column(children: [for (final p in polls) PollCard(key: ValueKey(p['id']), poll: p)]);
+  }
+}
+
+class PollCard extends StatefulWidget {
+  final Map<String, dynamic> poll;
+  const PollCard({super.key, required this.poll});
+  @override
+  State<PollCard> createState() => _PollCardState();
+}
+
+class _PollCardState extends State<PollCard> {
+  int? mine;
+  List<int>? tally;
+  bool busy = false;
+
+  List<Map<String, dynamic>> get opts =>
+      ((widget.poll['options'] as List?) ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  String get pid => widget.poll['id'].toString();
+
+  @override
+  void initState() {
+    super.initState();
+    init();
+  }
+
+  Future<void> init() async {
+    try {
+      if (auth.loggedIn) mine = await Api.myVote(pid, auth.uid);
+      if (mine != null) tally = await Api.pollTally(pid, opts.length);
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  Future<void> vote(int i) async {
+    if (busy) return;
+    if (!auth.loggedIn) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ভোট দিতে প্রোফাইল থেকে লগইন করুন')));
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      await Api.castVote(pid, auth.uid, i, t);
+      mine = await Api.myVote(pid, auth.uid) ?? i;
+      tally = await Api.pollTally(pid, opts.length);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ভোট দেওয়া যায়নি, আবার চেষ্টা করুন')));
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final o = opts;
+    if (o.length < 2) return const SizedBox.shrink();
+    final done = mine != null && tally != null;
+    final sum = done ? tally!.fold<int>(0, (a, b) => a + b) : 0;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('🗳️ আপনার পছন্দ জানান', style: TextStyle(color: kGold, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        Text('${widget.poll['question'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 4),
+        const Text('সবচেয়ে বেশি ভোট পাওয়া ডিজাইন উৎপাদনের জন্য বিবেচনা করা হবে।', style: TextStyle(color: kMuted, fontSize: 12.5)),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 170,
+          child: Row(children: [
+            for (var i = 0; i < o.length; i++)
+              Expanded(
+                child: GestureDetector(
+                  onTap: done ? null : () => vote(i),
+                  child: Container(
+                    margin: EdgeInsets.only(right: i == o.length - 1 ? 0 : 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF6F2EA),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: mine == i ? kGold : Colors.transparent, width: 2.5),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(children: [
+                      Expanded(child: picSrc('${o[i]['image'] ?? ''}', '👕', 40, BoxFit.cover)),
+                      Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Text(
+                          done ? '${o[i]['label']}\n${sum == 0 ? 0 : (tally![i] * 100 / sum).round()}% · ${bn(tally![i])} ভোট' : '${o[i]['label']}',
+                          textAlign: TextAlign.center,
+                          maxLines: 3,
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.3),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 8),
+        Text(done ? '✓ আপনার ভোট দেওয়া হয়েছে। ধন্যবাদ!' : (busy ? 'ভোট দেওয়া হচ্ছে...' : 'ছবিতে চাপ দিয়ে ভোট দিন'),
+            style: TextStyle(color: done ? Colors.green : kMuted, fontSize: 13)),
+      ]),
     );
   }
 }

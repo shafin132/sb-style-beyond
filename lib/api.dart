@@ -215,6 +215,84 @@ class Api {
     return list;
   }
 
+  // ---- ডিজাইন ভোট ----
+  static Future<List<Map<String, dynamic>>> polls() async {
+    final body = jsonEncode({
+      'structuredQuery': {
+        'from': [
+          {'collectionId': 'polls'}
+        ],
+        'limit': 20
+      }
+    });
+    final r = await http
+        .post(Uri.parse('$_base:runQuery?key=$kApiKey'), headers: {'Content-Type': 'application/json'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('polls ${r.statusCode}');
+    final list = (jsonDecode(r.body) as List)
+        .where((e) => e is Map && e['document'] != null)
+        .map((e) => _doc(e['document']))
+        .where((d) => d['active'] == true)
+        .toList();
+    list.sort((a, b) => ((b['createdAt'] ?? '') as String).compareTo((a['createdAt'] ?? '') as String));
+    return list;
+  }
+
+  /// প্রতিটি অপশনে কত ভোট
+  static Future<List<int>> pollTally(String pid, int options) async {
+    final body = jsonEncode({
+      'structuredQuery': {
+        'from': [
+          {'collectionId': 'pollVotes'}
+        ],
+        'where': {
+          'fieldFilter': {
+            'field': {'fieldPath': 'pollId'},
+            'op': 'EQUAL',
+            'value': {'stringValue': pid}
+          }
+        },
+        'limit': 5000
+      }
+    });
+    final r = await http
+        .post(Uri.parse('$_base:runQuery?key=$kApiKey'), headers: {'Content-Type': 'application/json'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('tally ${r.statusCode}');
+    final t = List<int>.filled(options, 0);
+    for (final e in jsonDecode(r.body) as List) {
+      if (e is Map && e['document'] != null) {
+        final c = _doc(e['document'])['choice'];
+        if (c is int && c >= 0 && c < options) t[c]++;
+      }
+    }
+    return t;
+  }
+
+  static Future<int?> myVote(String pid, String uid) async {
+    final d = await _one('pollVotes/${pid}_$uid');
+    final c = d?['choice'];
+    return c is int ? c : null;
+  }
+
+  static Future<bool> castVote(String pid, String uid, int choice, String token) async {
+    final body = jsonEncode({
+      'fields': {
+        'pollId': _encode(pid),
+        'uid': _encode(uid),
+        'choice': _encode(choice),
+        'createdAt': _encode(DateTime.now()),
+      }
+    });
+    final r = await http
+        .post(Uri.parse('$_base/pollVotes?documentId=${pid}_$uid&key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode == 409) return false;
+    if (r.statusCode != 200) throw Exception('vote ${r.statusCode}');
+    return true;
+  }
+
   static Future<Map<String, dynamic>?> live() => _one('settings/live');
   static Future<Map<String, dynamic>?> loyalty() => _one('settings/loyalty');
 
