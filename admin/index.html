@@ -504,6 +504,7 @@ function addPack(){
 function delPack(i){var l=(S.packs||[]).slice();l.splice(i,1);db.collection("settings").doc("packs").set({items:l}).then(function(){toast("মুছেছে")},err)}
 
 // ---------- ডিজাইন ভোট ----------
+var pollQ="";
 var pollOpts=[{label:"",image:""},{label:"",image:""}];
 function pollTally(p){var t=(p.options||[]).map(function(){return 0});(S.pv||[]).forEach(function(v){if(v.pollId===p.id&&t[v.choice]!==undefined)t[v.choice]++});return t}
 function pollsCard(){
@@ -515,7 +516,7 @@ function pollsCard(){
     +(p.options||[]).map(function(o,i){var pc=sum?Math.round(t[i]*100/sum):0;return '<div style="margin-top:8px;display:flex;gap:8px;align-items:center">'+(o.image?'<img src="'+esc(o.image)+'" style="width:44px;height:44px;object-fit:cover;border-radius:8px" alt="">':'')+'<div style="flex:1"><div>'+esc(o.label)+(sum&&t[i]===mx?' 🏆':'')+' — <b>'+bn(t[i])+' ভোট ('+bn(pc)+'%)</b></div><div style="background:#e8dcc2;border-radius:6px;height:8px;margin-top:4px"><div style="background:var(--acc);width:'+pc+'%;height:8px;border-radius:6px"></div></div></div></div>'}).join("")
     +'<div class="row" style="margin-top:10px"><button class="btn sec sm" onclick="togPoll(\''+p.id+'\','+(p.active?'false':'true')+')">'+(p.active?'বন্ধ করুন':'আবার চালু')+'</button><button class="btn red sm" onclick="delPoll(\''+p.id+'\')">মুছুন</button></div></div>'
   }).join(""):'<p class="mut">কোনো ভোট নেই</p>')
-  +'<label style="margin-top:10px">নতুন প্রশ্ন</label><input id="pq" placeholder="যেমন: কোন ডিজাইনটা বাজারে আনব?">'
+  +'<label style="margin-top:10px">নতুন প্রশ্ন</label><input id="pq" value="'+esc(pollQ)+'" oninput="pollQ=this.value" placeholder="যেমন: কোন ডিজাইনটা বাজারে আনব?">'
   +pollOpts.map(function(o,i){return '<div style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="pl'+i+'" value="'+esc(o.label)+'" placeholder="অপশন '+(i+1)+' (যেমন: কালো, নেভি ব্লু)" style="flex:1" oninput="pollOpts['+i+'].label=this.value"><button type="button" class="btn sec sm" onclick="pickPoll('+i+')">'+(o.image?'✅ ছবি':'📷 ছবি')+'</button></div>'}).join("")
   +'<input id="plf" type="file" accept="image/*" style="display:none" onchange="gotPoll(this)">'
   +'<div class="row" style="margin-top:10px">'+(pollOpts.length<3?'<button class="btn sec sm" onclick="pollOpts.push({label:\'\',image:\'\'});render()">+ অপশন</button>':'')+'<button class="btn" onclick="addPoll()">ভোট চালু করুন</button></div></div>';
@@ -527,7 +528,7 @@ function saveDraftPoll(){}
 function addPoll(){
   var q=$("pq").value.trim();pollOpts.forEach(function(o,i){o.label=($("pl"+i)||{value:o.label}).value.trim()});
   if(!q||pollOpts.some(function(o){return !o.label})){toast("প্রশ্ন ও সব অপশনের নাম লিখুন");return}
-  db.collection("polls").add({question:q,options:pollOpts.map(function(o){return {label:o.label,image:o.image||""}}),active:true,createdAt:firebase.firestore.FieldValue.serverTimestamp()}).then(function(){pollOpts=[{label:"",image:""},{label:"",image:""}];toast("ভোট চালু হয়েছে ✓")},err);
+  db.collection("polls").add({question:q,options:pollOpts.map(function(o){return {label:o.label,image:o.image||""}}),active:true,createdAt:firebase.firestore.FieldValue.serverTimestamp()}).then(function(){pollOpts=[{label:"",image:""},{label:"",image:""}];pollQ="";toast("ভোট চালু হয়েছে ✓")},err);
 }
 function togPoll(id,on){db.collection("polls").doc(id).update({active:on}).then(function(){toast("আপডেট হয়েছে ✓")},err)}
 function delPoll(id){if(!confirm("এই ভোট মুছবেন?"))return;db.collection("polls").doc(id).delete().then(function(){toast("মুছেছে")},err)}
