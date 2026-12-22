@@ -124,6 +124,8 @@ function listen(){
   unsubs.push(db.collection("settings").doc("packs").onSnapshot(function(d){S.packs=d.exists?(d.data().items||[]):[];if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^pk/))render()},function(){}));
   unsubs.push(db.collection("polls").orderBy("createdAt","desc").limit(20).onSnapshot(function(s){S.polls=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^(pq|pl)/))render()},function(){}));
   unsubs.push(db.collection("pollVotes").limit(5000).onSnapshot(function(s){S.pv=s.docs.map(function(d){return d.data()});if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^(pq|pl)/))render()},function(){}));
+  unsubs.push(db.collection("topups").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.topups=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
+  unsubs.push(db.collection("wallets").limit(500).onSnapshot(function(s){S.wallets=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("loyalty").onSnapshot(function(d){S.loy=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^ly/))render();else if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("returns").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.returns=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("banner").onSnapshot(function(d){S.banner=d.exists?d.data():{};render()},err));
@@ -188,7 +190,7 @@ function dash(){
   +'<div class="card"><b>অর্ডারের অবস্থা</b>'+STATUS.map(function(k){return '<div class="pr"><div class="i">'+k+'</div><b>'+bn(st[k]||0)+'</b></div>'}).join("")+'</div>'
   +'<div class="card"><b>রিসেলারদের পরিশোধ বাকি লাভ</b><div class="stat" style="margin-top:8px"><b>'+money(owed)+'</b></div></div>'
   +'<button class="btn sec" style="width:100%;margin-bottom:12px" onclick="exportCsv()">📥 এই সময়ের অর্ডার CSV ডাউনলোড</button>'
-  +rechargeList()+partnerCard()+lowStockCard()+returnsCard()
+  +walletCard()+rechargeList()+partnerCard()+lowStockCard()+returnsCard()
   +'<div class="card"><b>পণ্য: '+bn(S.products.length)+' টি</b> · <span class="mut">মোট অর্ডার '+bn(S.orders.length)+'</span></div>';
 }
 function exportCsv(){
@@ -217,6 +219,7 @@ function openOrder(id){
   mopen('<h3>অর্ডারের বিস্তারিত</h3>'
   +'<p style="margin-top:8px"><b>'+esc(c.name)+'</b><br><a href="tel:'+esc(c.phone)+'">'+esc(c.phone)+'</a><br>'+esc(c.address)+(c.source?'<br>📌 উৎস: '+esc(c.source):'')+(c.birthday?'<br>🎂 জন্মদিন: '+bn(parseInt(String(c.birthday).slice(3),10))+'/'+bn(parseInt(String(c.birthday).slice(0,2),10)):'')+'</p>'
   +'<div style="margin:10px 0;font-size:14px">'+(o.items||[]).map(function(i){return esc(i.name)+' ('+esc(i.size)+', '+esc(i.color)+') × '+bn(i.qty)+' = '+money(i.price*i.qty)}).join("<br>")+'</div>'
+  +(o.walletUsed?'<div class="card" style="margin:10px 0;background:#eaf6ea"><b>💰 ওয়ালেট থেকে কাটা: '+money(o.walletUsed)+'</b><br>'+(o.total-o.walletUsed>0?'বাকি '+money(o.total-o.walletUsed)+' ক্রেতার কাছ থেকে নিতে হবে':'পুরো টাকা পরিশোধিত')+'<br>'+(o.walletRefunded?'<span class="mut">↩️ ফেরত দেওয়া হয়েছে</span>':'<button class="btn sec sm" style="margin-top:6px" onclick="refundWallet(\''+id+'\')">অর্ডার বাতিল হলে ওয়ালেটে ফেরত দিন</button>')+'</div>':'')
   +(o.trxId?'<div class="card" style="margin:10px 0;background:#fbf5e9"><b>'+esc(o.payment)+' পেমেন্ট</b><br>TrxID: <b>'+esc(o.trxId)+'</b><br>প্রেরকের নম্বর: '+esc(o.payPhone||"-")+'<br>'+(o.paid?'<span style="color:green">✅ যাচাই হয়েছে</span>':'<button class="btn sm" style="margin-top:6px" onclick="markPaid(\''+id+'\',true)">পেমেন্ট এসেছে — যাচাই করুন</button>')+'</div>':'')+(o.reseller?'<div class="card" style="margin:10px 0;background:#eef6ee"><b>🛍️ রিসেলারের অর্ডার</b><br>'+esc(o.reseller.name)+' · <a href="tel:'+esc(o.reseller.phone)+'">'+esc(o.reseller.phone)+'</a><br>রিসেলার দাম মোট: '+money(o.wholesaleTotal||0)+' · রিসেলারের লাভ: <b>'+money(o.profit||0)+'</b><br>'+(o.status==="ডেলিভারড"?(o.profitPaid?'<span style="color:green">✅ লাভ পরিশোধ হয়েছে</span>':'<button class="btn sm" style="margin-top:6px" onclick="markProfitPaid(\''+id+'\',true)">লাভ পরিশোধ করেছি</button>'):'<span class="mut">ডেলিভারড হলে লাভ পরিশোধযোগ্য</span>')+'</div>':'')+'<div class="mut">সাবটোটাল '+money(o.subtotal||0)+' · ডেলিভারি '+money(o.delivery||0)+(o.discount?' · ছাড় −'+money(o.discount):'')+'</div><b>মোট '+money(o.total||0)+'</b> ('+esc(o.payment)+')'
   +'<label>কুরিয়ার</label><select id="cour"><option value="">— বাছুন —</option>'+COURIERS.map(function(s){return '<option'+(s===o.courier?" selected":"")+'>'+s+'</option>'}).join("")+'</select><label>ট্র্যাকিং / কনসাইনমেন্ট নম্বর (ক্রেতা অ্যাপে দেখবে)</label><input id="trk" value="'+esc(o.trackingId||"")+'">'
   +'<label>স্ট্যাটাস বদলান</label><select id="st">'+STATUS.map(function(s){return '<option'+(s===o.status?" selected":"")+'>'+s+'</option>'}).join("")+'</select>'
@@ -224,7 +227,7 @@ function openOrder(id){
 }
 function printSlip(id){
   var o=S.orders.filter(function(x){return x.id===id})[0];if(!o)return;var c=o.customer||{};
-  var online=!!o.trxId,due=online?0:(o.total||0);
+  var online=!!o.trxId,due=Math.max(0,(online?0:(o.total||0))-(o.walletUsed||0));
   var rows=(o.items||[]).map(function(i){return '<tr><td>'+esc(i.name)+'<br><small>'+esc(i.size)+', '+esc(i.color)+'</small></td><td style="text-align:center">'+bn(i.qty)+'</td><td style="text-align:right">'+money((i.price||0)*(i.qty||0))+'</td></tr>'}).join("");
   var w=window.open("","_blank");if(!w){toast("পপআপ বন্ধ আছে, ব্রাউজারে অনুমতি দিন");return}
   w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>স্লিপ</title><style>body{font-family:system-ui,sans-serif;max-width:380px;margin:0 auto;padding:14px;color:#111}h2{margin:0}table{width:100%;border-collapse:collapse;margin:10px 0}td,th{border-bottom:1px solid #ccc;padding:6px 2px;font-size:14px;text-align:left}.b{border:2px solid #111;border-radius:8px;padding:10px;margin:10px 0}.big{font-size:22px;font-weight:bold}@media print{button{display:none}}</style></head><body>'
@@ -532,6 +535,36 @@ function addPoll(){
 }
 function togPoll(id,on){db.collection("polls").doc(id).update({active:on}).then(function(){toast("আপডেট হয়েছে ✓")},err)}
 function delPoll(id){if(!confirm("এই ভোট মুছবেন?"))return;db.collection("polls").doc(id).delete().then(function(){toast("মুছেছে")},err)}
+
+// ---------- ওয়ালেট ----------
+function walletCard(){
+  var t=S.topups||[],w=(S.wallets||[]).filter(function(x){return (x.balance||0)>0}).sort(function(a,b){return b.balance-a.balance});
+  var nw=t.filter(function(x){return x.status==="নতুন"}).length,tot=w.reduce(function(a,x){return a+(x.balance||0)},0);
+  return '<div class="card"><b>💰 ওয়ালেট জমা অনুরোধ'+(nw?' ('+bn(nw)+' নতুন)':'')+'</b><p class="mut" style="margin:4px 0 6px">ক্রেতাদের মোট ওয়ালেট ব্যালেন্স (আপনার দায়): <b>'+money(tot)+'</b></p>'
+  +(t.length?t.slice(0,15).map(function(x){
+    var done=x.status!=="নতুন";
+    return '<div class="pr" style="align-items:flex-start"><div class="i"><b>'+esc(x.name||"")+'</b> · <b style="color:var(--acc)">'+money(x.amount||0)+'</b><small>'+esc(x.payment)+' TrxID: <b>'+esc(x.trxId)+'</b> · প্রেরক '+esc(x.payPhone||"")+'<br>অবস্থা: <b>'+esc(x.status)+'</b></small></div>'
+    +(done?'':'<div style="display:flex;flex-direction:column;gap:4px"><button class="btn sm" onclick="approveTopup(\''+x.id+'\')">টাকা পেয়েছি, যোগ করুন</button><button class="btn red sm" onclick="rejectTopup(\''+x.id+'\')">বাতিল</button></div>')+'</div>'
+  }).join(""):'<p class="mut">কোনো অনুরোধ নেই</p>')
+  +(w.length?'<details style="margin-top:8px"><summary>ক্রেতাদের ব্যালেন্স ('+bn(w.length)+' জন)</summary>'+w.map(function(x){return '<div class="pr"><div class="i">'+esc(x.name||x.id)+'</div><b>'+money(x.balance)+'</b></div>'}).join("")+'</details>':'')+'</div>';
+}
+function approveTopup(id){
+  var x=(S.topups||[]).filter(function(y){return y.id===id})[0];if(!x||x.status!=="নতুন")return;
+  if(!confirm(esc(x.name||"")+" এর "+x.amount+" টাকা ওয়ালেটে যোগ করবেন? (বিকাশ/নগদে টাকা এসেছে তো?)"))return;
+  var b=db.batch();
+  b.update(db.collection("topups").doc(id),{status:"সম্পন্ন"});
+  b.set(db.collection("wallets").doc(x.uid),{balance:firebase.firestore.FieldValue.increment(x.amount),name:x.name||"",updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+  b.commit().then(function(){toast("ব্যালেন্সে যোগ হয়েছে ✓")},err);
+}
+function rejectTopup(id){db.collection("topups").doc(id).update({status:"বাতিল"}).then(function(){toast("বাতিল করা হয়েছে")},err)}
+function refundWallet(id){
+  var o=S.orders.filter(function(x){return x.id===id})[0];if(!o||!o.walletUsed||o.walletRefunded||!o.uid)return;
+  if(!confirm(o.walletUsed+" টাকা ক্রেতার ওয়ালেটে ফেরত দেবেন?"))return;
+  var b=db.batch();
+  b.update(db.collection("orders").doc(id),{walletRefunded:true});
+  b.set(db.collection("wallets").doc(o.uid),{balance:firebase.firestore.FieldValue.increment(o.walletUsed),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+  b.commit().then(function(){toast("ওয়ালেটে ফেরত হয়েছে ✓");closeM()},err);
+}
 function saveTg(){db.collection("settings").doc("telegram").set({token:$("tgt").value.trim(),chat:$("tgc").value.trim()}).then(function(){toast("সেভ হয়েছে ✓")},err)}
 function testTg(){
   var t=$("tgt").value.trim(),c=$("tgc").value.trim();if(!t||!c){toast("টোকেন ও চ্যাট Id দিন");return}

@@ -1503,10 +1503,22 @@ class _CheckoutPageState extends State<CheckoutPage> {
   String pay = 'ক্যাশ অন ডেলিভারি';
   bool sending = false;
   Map<String, dynamic> payInfo = {};
+  int walletBal = 0;
+  bool useWallet = false;
+
+  int get walletUsed => useWallet ? (walletBal < cart.total ? walletBal : cart.total) : 0;
+  bool get walletCovers => walletUsed > 0 && walletUsed >= cart.total;
 
   @override
   void initState() {
     super.initState();
+    if (Api.enabled && auth.loggedIn) {
+      auth.token().then((t) async {
+        if (t == null) return;
+        final b = await Api.walletBalance(auth.uid, t);
+        if (mounted) setState(() => walletBal = b);
+      }).catchError((_) {});
+    }
     nameC.text = auth.name;
     phoneC.text = auth.phone;
     SavedAddress.load().then((a) {
@@ -1523,7 +1535,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
   }
 
   String numberOf(String m) => ((m == 'bKash' ? payInfo['bkash'] : payInfo['nagad']) ?? '').toString();
-  bool get online => pay == 'bKash' || pay == 'Nagad';
+  bool get online => (pay == 'bKash' || pay == 'Nagad') && !walletCovers;
 
   Future<void> submit() async {
     if (!form.currentState!.validate()) return;
@@ -1557,7 +1569,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
           'delivery': cart.delivery,
           'total': cart.total,
           'coupon': cart.couponCode,
-          'payment': pay,
+          'payment': walletCovers ? 'ওয়ালেট' : (walletUsed > 0 ? '$pay + ওয়ালেট ${money(walletUsed)}' : pay),
           'status': 'নতুন',
           'createdAt': DateTime.now(),
         };
@@ -1566,7 +1578,12 @@ class _CheckoutPageState extends State<CheckoutPage> {
           order['payPhone'] = payPhoneC.text.trim();
         }
         if (token != null) order['uid'] = auth.uid;
-        await Api.placeOrder(order, token: token);
+        if (walletUsed > 0 && token != null) {
+          order['walletUsed'] = walletUsed;
+          await Api.placeOrderWallet(order, auth.uid, walletUsed, walletBal, token);
+        } else {
+          await Api.placeOrder(order, token: token);
+        }
         if (auth.loggedIn) auth.savePhone(phoneC.text.trim());
       } catch (_) {
         if (mounted) setState(() => sending = false);
@@ -1631,12 +1648,27 @@ class _CheckoutPageState extends State<CheckoutPage> {
               child: Text('${money(store.freeAbove)} বা বেশি কিনলে ডেলিভারি ফ্রি', style: const TextStyle(color: kMuted, fontSize: 13)),
             ),
           const SizedBox(height: 20),
-          const Text('পেমেন্ট পদ্ধতি', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
-            for (final m in methods)
-              ChoiceChip(label: Text(m), selected: pay == m, onSelected: (_) => setState(() => pay = m)),
-          ]),
+          if (walletBal > 0)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(color: const Color(0xFFFBF5E9), borderRadius: BorderRadius.circular(14)),
+              child: SwitchListTile(
+                value: useWallet,
+                onChanged: (v) => setState(() => useWallet = v),
+                title: Text('ওয়ালেট ব্যবহার করুন (ব্যালেন্স ${money(walletBal)})'),
+                subtitle: useWallet
+                    ? Text(walletCovers ? 'পুরো টাকা ওয়ালেট থেকে কাটা হবে' : '${money(walletUsed)} ওয়ালেট থেকে, বাকি ${money(cart.total - walletUsed)} নিচের পদ্ধতিতে')
+                    : null,
+              ),
+            ),
+          if (!walletCovers) ...[
+            const Text('পেমেন্ট পদ্ধতি', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, children: [
+              for (final m in methods)
+                ChoiceChip(label: Text(m), selected: pay == m, onSelected: (_) => setState(() => pay = m)),
+            ]),
+          ],
           if (online) ...[
             const SizedBox(height: 12),
             Container(
@@ -1645,7 +1677,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('$pay নম্বর: ${numberOf(pay)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 const SizedBox(height: 6),
-                Text('এই নম্বরে ${money(cart.total)} "সেন্ড মানি" করুন। তারপর নিচে ট্রানজেকশন আইডি (TrxID) ও যে নম্বর থেকে পাঠিয়েছেন তা লিখুন।',
+                Text('এই নম্বরে ${money(cart.total - walletUsed)} "সেন্ড মানি" করুন। তারপর নিচে ট্রানজেকশন আইডি (TrxID) ও যে নম্বর থেকে পাঠিয়েছেন তা লিখুন।',
                     style: const TextStyle(color: kMuted, height: 1.5)),
               ]),
             ),
@@ -1756,6 +1788,7 @@ class ProfilePage extends StatelessWidget {
             ),
           ),
         for (final e in <List<Object>>[
+          ['💰 আমার ওয়ালেট', const WalletPage()],
           ['📱 মোবাইল রিচার্জ', const RechargePage()],
           ['🎁 পয়েন্ট, রেফার ও জন্মদিন', const LoyaltyPage()],
           ['❤️ পছন্দের তালিকা', const WishlistPage()],
@@ -3941,6 +3974,204 @@ class _PollCardState extends State<PollCard> {
         Text(done ? '✓ আপনার ভোট দেওয়া হয়েছে। ধন্যবাদ!' : (busy ? 'ভোট দেওয়া হচ্ছে...' : 'ছবিতে চাপ দিয়ে ভোট দিন'),
             style: TextStyle(color: done ? Colors.green : kMuted, fontSize: 13)),
       ]),
+    );
+  }
+}
+
+
+// ---------- ওয়ালেট (শুধু এই দোকানে কেনার ব্যালেন্স) ----------
+class WalletPage extends StatefulWidget {
+  const WalletPage({super.key});
+  @override
+  State<WalletPage> createState() => _WalletPageState();
+}
+
+class _WalletPageState extends State<WalletPage> {
+  final form = GlobalKey<FormState>();
+  final amtC = TextEditingController();
+  final trxC = TextEditingController();
+  final payPhoneC = TextEditingController();
+  String pay = '';
+  Map<String, dynamic> payInfo = {};
+  List<Map<String, dynamic>> hist = [];
+  int balance = 0;
+  bool loaded = false, sending = false;
+  String error = '';
+
+  String numberOf(String m) => ((m == 'bKash' ? payInfo['bkash'] : payInfo['nagad']) ?? '').toString();
+  List<String> get methods => [if (numberOf('bKash').isNotEmpty) 'bKash', if (numberOf('Nagad').isNotEmpty) 'Nagad'];
+
+  @override
+  void initState() {
+    super.initState();
+    init();
+  }
+
+  Future<void> init() async {
+    try {
+      payInfo = (await Api.paymentInfo()) ?? {};
+      if (methods.isNotEmpty) pay = methods.first;
+    } catch (_) {}
+    await load();
+    if (mounted) setState(() => loaded = true);
+  }
+
+  Future<void> load() async {
+    try {
+      final t = await auth.token();
+      if (t != null) {
+        balance = await Api.walletBalance(auth.uid, t);
+        hist = await Api.myTopups(auth.uid, t);
+      }
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  Future<void> submit() async {
+    if (!form.currentState!.validate()) return;
+    setState(() {
+      sending = true;
+      error = '';
+    });
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      final trx = trxC.text.trim().toUpperCase();
+      if (!await Api.claimTrx(trx, auth.uid, t)) {
+        setState(() {
+          sending = false;
+          error = 'এই TrxID আগে ব্যবহার করা হয়েছে। সঠিক TrxID দিন।';
+        });
+        return;
+      }
+      final amt = int.parse(amtC.text.trim());
+      await Api.addTopup({
+        'uid': auth.uid,
+        'name': auth.name,
+        'amount': amt,
+        'payment': pay,
+        'trxId': trx,
+        'payPhone': payPhoneC.text.trim(),
+        'status': 'নতুন',
+        'createdAt': DateTime.now(),
+      }, t);
+      Api.tg('💰 ওয়ালেটে টাকা জমার অনুরোধ!\n👤 ${auth.name}\nপরিমাণ: ৳$amt\n$pay TrxID: $trx\nপ্রেরক: ${payPhoneC.text.trim()}');
+      amtC.clear();
+      trxC.clear();
+      payPhoneC.clear();
+      if (mounted) {
+        setState(() => sending = false);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('অনুরোধ পাঠানো হয়েছে ✓ যাচাই হলেই ব্যালেন্সে যোগ হবে')));
+      }
+      load();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          sending = false;
+          error = 'পাঠানো যায়নি, আবার চেষ্টা করুন';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('আমার ওয়ালেট')),
+      body: !loaded
+          ? const Center(child: CircularProgressIndicator())
+          : !auth.loggedIn
+              ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('ওয়ালেট ব্যবহার করতে আগে প্রোফাইল থেকে লগইন করুন।', textAlign: TextAlign.center)))
+              : Form(
+                  key: form,
+                  child: ListView(padding: const EdgeInsets.all(16), children: [
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [Color(0xFF1E1B18), Color(0xFF3A2C14)]),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('ওয়ালেট ব্যালেন্স', style: TextStyle(color: Color(0xFFE9D7B0))),
+                        const SizedBox(height: 4),
+                        Text(money(balance), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 32)),
+                        const SizedBox(height: 8),
+                        const Text('এই ব্যালেন্স শুধু SB Style Beyond-এ কেনাকাটায় খরচ করা যাবে। টাকা তোলা বা অন্যকে পাঠানো যাবে না।',
+                            style: TextStyle(color: Color(0xFFE9D7B0), fontSize: 12.5, height: 1.5)),
+                      ]),
+                    ),
+                    const SizedBox(height: 18),
+                    const Text('ওয়ালেটে টাকা যোগ করুন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final a in [200, 500, 1000, 2000]) ActionChip(label: Text('৳${bn(a)}'), onPressed: () => setState(() => amtC.text = '$a')),
+                    ]),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: amtC,
+                      decoration: _deco('পরিমাণ (৳৫০ – ৳২০,০০০)'),
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      validator: (v) {
+                        final n = int.tryParse((v ?? '').trim());
+                        return n != null && n >= 50 && n <= 20000 ? null : '৫০ থেকে ২০,০০০ টাকার মধ্যে দিন';
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    if (methods.isEmpty)
+                      const Text('পেমেন্ট নম্বর এখনো দেওয়া হয়নি। পরে চেষ্টা করুন।', style: TextStyle(color: kMuted))
+                    else ...[
+                      Wrap(spacing: 8, children: [
+                        for (final m in methods) ChoiceChip(label: Text(m), selected: pay == m, onSelected: (_) => setState(() => pay = m)),
+                      ]),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                        child: Text('$pay নম্বর: ${numberOf(pay)}\nএই নম্বরে ${int.tryParse(amtC.text) != null ? '৳${amtC.text} ' : 'টাকা '}"সেন্ড মানি" করুন, তারপর নিচে TrxID দিন। যাচাই হলে ব্যালেন্সে যোগ হবে।',
+                            style: const TextStyle(height: 1.6)),
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: trxC,
+                        decoration: _deco('TrxID'),
+                        textCapitalization: TextCapitalization.characters,
+                        validator: (v) => RegExp(r'^[A-Za-z0-9]{6,20}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক TrxID দিন',
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: payPhoneC,
+                        decoration: _deco('যে নম্বর থেকে টাকা পাঠিয়েছেন'),
+                        keyboardType: TextInputType.phone,
+                        validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+                      ),
+                      if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(error, style: const TextStyle(color: Color(0xFFB3261E)))),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: sending ? null : submit,
+                        child: sending
+                            ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                            : const Text('Submit'),
+                      ),
+                    ],
+                    if (hist.isNotEmpty) ...[
+                      const SizedBox(height: 22),
+                      const Text('জমার অনুরোধ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      const SizedBox(height: 8),
+                      for (final h in hist)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                          child: Row(children: [
+                            Expanded(child: Text('৳${h['amount']} · ${h['payment']}\nTrxID: ${h['trxId']}', style: const TextStyle(height: 1.5))),
+                            Text('${h['status']}',
+                                style: TextStyle(fontWeight: FontWeight.bold, color: h['status'] == 'সম্পন্ন' ? Colors.green : h['status'] == 'বাতিল' ? Colors.red : kGold)),
+                          ]),
+                        ),
+                    ],
+                  ]),
+                ),
     );
   }
 }

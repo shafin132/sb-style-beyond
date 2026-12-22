@@ -1,0 +1,40 @@
+    match /wallets/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow write: if isAdmin();
+      allow update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','lastOrder','updatedAt'])
+        && request.resource.data.balance is int
+        && request.resource.data.balance >= 0
+        && request.resource.data.lastOrder is string
+        && !exists(/databases/$(database)/documents/orders/$(request.resource.data.lastOrder))
+        && getAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrder)).data.uid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrder)).data.walletUsed == resource.data.balance - request.resource.data.balance;
+    }
+    match /topups/{tid} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid','name','amount','payment','trxId','payPhone','status','createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'নতুন'
+        && request.resource.data.amount is int
+        && request.resource.data.amount >= 50 && request.resource.data.amount <= 20000;
+      allow read: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+    match /orders/{oid} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['customer','items','subtotal','discount','delivery','total','coupon','payment','status','createdAt','uid','trxId','payPhone','walletUsed'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'নতুন'
+        && request.resource.data.total is int
+        && request.resource.data.total > 0
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.items.size() <= 50
+        && request.resource.data.customer is map
+        && request.resource.data.walletUsed is int
+        && request.resource.data.walletUsed > 0
+        && request.resource.data.walletUsed <= request.resource.data.total
+        && getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.lastOrder == oid
+        && get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balance
+           - getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balance == request.resource.data.walletUsed;
+    }

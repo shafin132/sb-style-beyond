@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'firebase_config.dart';
 
@@ -213,6 +214,88 @@ class Api {
     final list = (jsonDecode(r.body) as List).where((e) => e is Map && e['document'] != null).map((e) => _doc(e['document'])).toList();
     list.sort((a, b) => ((b['createdAt'] ?? '') as String).compareTo((a['createdAt'] ?? '') as String));
     return list;
+  }
+
+  // ---- ওয়ালেট (শুধু এই দোকানে কেনার ব্যালেন্স) ----
+  static String newId() {
+    const c = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    final r = Random.secure();
+    return List.generate(20, (_) => c[r.nextInt(c.length)]).join();
+  }
+
+  static Future<int> walletBalance(String uid, String token) async {
+    final d = await _get('wallets/$uid', token);
+    final b = d?['balance'];
+    return b is int ? b : 0;
+  }
+
+  static Future<void> addTopup(Map<String, dynamic> data, String token) async {
+    final body = jsonEncode({'fields': data.map((k, v) => MapEntry(k, _encode(v)))});
+    final r = await http
+        .post(Uri.parse('$_base/topups?key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('topup ${r.statusCode}');
+  }
+
+  static Future<List<Map<String, dynamic>>> myTopups(String uid, String token) async {
+    final body = jsonEncode({
+      'structuredQuery': {
+        'from': [
+          {'collectionId': 'topups'}
+        ],
+        'where': {
+          'fieldFilter': {
+            'field': {'fieldPath': 'uid'},
+            'op': 'EQUAL',
+            'value': {'stringValue': uid}
+          }
+        },
+        'limit': 50
+      }
+    });
+    final r = await http
+        .post(Uri.parse('$_base:runQuery?key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('topups ${r.statusCode}');
+    final list = (jsonDecode(r.body) as List).where((e) => e is Map && e['document'] != null).map((e) => _doc(e['document'])).toList();
+    list.sort((a, b) => ((b['createdAt'] ?? '') as String).compareTo((a['createdAt'] ?? '') as String));
+    return list;
+  }
+
+  /// অর্ডার তৈরি আর ওয়ালেট থেকে টাকা কাটা — একসঙ্গে (একটা ব্যাচে), নইলে কিছুই হবে না
+  static Future<void> placeOrderWallet(Map<String, dynamic> order, String uid, int used, int balance, String token) async {
+    final id = newId();
+    final root = 'projects/$kProjectId/databases/(default)/documents';
+    final body = jsonEncode({
+      'writes': [
+        {
+          'update': {'name': '$root/orders/$id', 'fields': order.map((k, v) => MapEntry(k, _encode(v)))},
+          'currentDocument': {'exists': false}
+        },
+        {
+          'update': {
+            'name': '$root/wallets/$uid',
+            'fields': {
+              'balance': _encode(balance - used),
+              'lastOrder': _encode(id),
+              'updatedAt': _encode(DateTime.now()),
+            }
+          },
+          'updateMask': {
+            'fieldPaths': ['balance', 'lastOrder', 'updatedAt']
+          },
+          'currentDocument': {'exists': true}
+        }
+      ]
+    });
+    final r = await http
+        .post(Uri.parse('$_base:commit?key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('walletorder ${r.statusCode}');
+    notifyOrder(order);
   }
 
   // ---- ডিজাইন ভোট ----
