@@ -126,6 +126,7 @@ function listen(){
   unsubs.push(db.collection("pollVotes").limit(5000).onSnapshot(function(s){S.pv=s.docs.map(function(d){return d.data()});if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^(pq|pl)/))render()},function(){}));
   unsubs.push(db.collection("topups").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.topups=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("wallets").limit(500).onSnapshot(function(s){S.wallets=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
+  unsubs.push(db.collection("withdrawals").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.wd=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("loyalty").onSnapshot(function(d){S.loy=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^ly/))render();else if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("returns").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.returns=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("banner").onSnapshot(function(d){S.banner=d.exists?d.data():{};render()},err));
@@ -190,7 +191,7 @@ function dash(){
   +'<div class="card"><b>অর্ডারের অবস্থা</b>'+STATUS.map(function(k){return '<div class="pr"><div class="i">'+k+'</div><b>'+bn(st[k]||0)+'</b></div>'}).join("")+'</div>'
   +'<div class="card"><b>রিসেলারদের পরিশোধ বাকি লাভ</b><div class="stat" style="margin-top:8px"><b>'+money(owed)+'</b></div></div>'
   +'<button class="btn sec" style="width:100%;margin-bottom:12px" onclick="exportCsv()">📥 এই সময়ের অর্ডার CSV ডাউনলোড</button>'
-  +walletCard()+rechargeList()+partnerCard()+lowStockCard()+returnsCard()
+  +withdrawCard()+walletCard()+rechargeList()+partnerCard()+lowStockCard()+returnsCard()
   +'<div class="card"><b>পণ্য: '+bn(S.products.length)+' টি</b> · <span class="mut">মোট অর্ডার '+bn(S.orders.length)+'</span></div>';
 }
 function exportCsv(){
@@ -565,6 +566,26 @@ function refundWallet(id){
   b.set(db.collection("wallets").doc(o.uid),{balance:firebase.firestore.FieldValue.increment(o.walletUsed),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
   b.commit().then(function(){toast("ওয়ালেটে ফেরত হয়েছে ✓");closeM()},err);
 }
+
+function withdrawCard(){
+  var l=S.wd||[],nw=l.filter(function(x){return x.status==="নতুন"}).length;
+  return '<div class="card"><b>🏧 টাকা তোলার আবেদন'+(nw?' ('+bn(nw)+' নতুন)':'')+'</b>'+(l.length?l.slice(0,15).map(function(x){
+    var w=(S.wallets||[]).filter(function(y){return y.id===x.uid})[0],bal=w?w.balance||0:0,done=x.status!=="নতুন";
+    return '<div class="pr" style="align-items:flex-start"><div class="i"><b>'+esc(x.name||"")+'</b> · <b style="color:var(--acc)">'+money(x.amount||0)+'</b><small>'+esc(x.method)+': <b>'+esc(x.number)+'</b><br>ওয়ালেটে এখন: '+money(bal)+' · অবস্থা: <b>'+esc(x.status)+'</b></small></div>'
+    +(done?'':'<div style="display:flex;flex-direction:column;gap:4px"><button class="btn sm" onclick="approveWd(\''+x.id+'\')">পাঠিয়েছি ✓</button><button class="btn red sm" onclick="rejectWd(\''+x.id+'\')">বাতিল</button></div>')+'</div>'
+  }).join(""):'<p class="mut" style="margin-top:6px">কোনো আবেদন নেই</p>')+'</div>';
+}
+function approveWd(id){
+  var x=(S.wd||[]).filter(function(y){return y.id===id})[0];if(!x||x.status!=="নতুন")return;
+  var w=(S.wallets||[]).filter(function(y){return y.id===x.uid})[0],bal=w?w.balance||0:0;
+  if(bal<x.amount){alert("ক্রেতার ওয়ালেটে এখন "+bal+" টাকা, তোলার আবেদন "+x.amount+" টাকা। ব্যালেন্স কম, তাই বাতিল করুন বা কম পরিমাণে পাঠান।");return}
+  if(!confirm(x.name+" কে "+x.method+" "+x.number+" নম্বরে "+x.amount+" টাকা সত্যিই পাঠিয়েছেন? (ঠিক এখনই ওয়ালেট থেকে এই টাকা কাটা হবে)"))return;
+  var b=db.batch();
+  b.update(db.collection("withdrawals").doc(id),{status:"সম্পন্ন"});
+  b.set(db.collection("wallets").doc(x.uid),{balance:firebase.firestore.FieldValue.increment(-x.amount),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+  b.commit().then(function(){toast("ওয়ালেট থেকে কাটা হয়েছে ✓")},err);
+}
+function rejectWd(id){db.collection("withdrawals").doc(id).update({status:"বাতিল"}).then(function(){toast("বাতিল করা হয়েছে")},err)}
 function saveTg(){db.collection("settings").doc("telegram").set({token:$("tgt").value.trim(),chat:$("tgc").value.trim()}).then(function(){toast("সেভ হয়েছে ✓")},err)}
 function testTg(){
   var t=$("tgt").value.trim(),c=$("tgc").value.trim();if(!t||!c){toast("টোকেন ও চ্যাট Id দিন");return}

@@ -3993,17 +3993,23 @@ class _WalletPageState extends State<WalletPage> {
   final payPhoneC = TextEditingController();
   String pay = '';
   Map<String, dynamic> payInfo = {};
-  List<Map<String, dynamic>> hist = [];
+  List<Map<String, dynamic>> hist = [], wds = [];
   int balance = 0;
-  bool loaded = false, sending = false;
-  String error = '';
+  bool loaded = false, sending = false, wdSending = false;
+  String error = '', wdError = '';
+  final wdAmtC = TextEditingController();
+  final wdNumC = TextEditingController();
+  final wdForm = GlobalKey<FormState>();
+  String wdMethod = 'bKash';
 
   String numberOf(String m) => ((m == 'bKash' ? payInfo['bkash'] : payInfo['nagad']) ?? '').toString();
   List<String> get methods => [if (numberOf('bKash').isNotEmpty) 'bKash', if (numberOf('Nagad').isNotEmpty) 'Nagad'];
+  int get pendingWd => wds.where((w) => w['status'] == 'নতুন').fold<int>(0, (a, w) => a + ((w['amount'] ?? 0) as int));
 
   @override
   void initState() {
     super.initState();
+    wdNumC.text = auth.phone;
     init();
   }
 
@@ -4022,9 +4028,50 @@ class _WalletPageState extends State<WalletPage> {
       if (t != null) {
         balance = await Api.walletBalance(auth.uid, t);
         hist = await Api.myTopups(auth.uid, t);
+        wds = await Api.myWithdrawals(auth.uid, t);
       }
     } catch (_) {}
     if (mounted) setState(() {});
+  }
+
+  Future<void> submitWd() async {
+    if (!wdForm.currentState!.validate()) return;
+    final amt = int.parse(wdAmtC.text.trim());
+    if (amt + pendingWd > balance) {
+      setState(() => wdError = 'ব্যালেন্সের বেশি তোলা যাবে না (অপেক্ষমাণ আবেদন ${money(pendingWd)} ধরে)');
+      return;
+    }
+    setState(() {
+      wdSending = true;
+      wdError = '';
+    });
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      await Api.addWithdraw({
+        'uid': auth.uid,
+        'name': auth.name,
+        'amount': amt,
+        'method': wdMethod,
+        'number': wdNumC.text.trim(),
+        'status': 'নতুন',
+        'createdAt': DateTime.now(),
+      }, t);
+      Api.tg('🏧 ওয়ালেট থেকে টাকা তোলার আবেদন!\n👤 ${auth.name}\nপরিমাণ: ৳$amt\n$wdMethod: ${wdNumC.text.trim()}');
+      wdAmtC.clear();
+      if (mounted) {
+        setState(() => wdSending = false);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('আবেদন পাঠানো হয়েছে ✓ যাচাই করে পাঠানো হবে')));
+      }
+      load();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          wdSending = false;
+          wdError = 'পাঠানো যায়নি, আবার চেষ্টা করুন';
+        });
+      }
+    }
   }
 
   Future<void> submit() async {
@@ -4096,7 +4143,7 @@ class _WalletPageState extends State<WalletPage> {
                         const SizedBox(height: 4),
                         Text(money(balance), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 32)),
                         const SizedBox(height: 8),
-                        const Text('এই ব্যালেন্স শুধু SB Style Beyond-এ কেনাকাটায় খরচ করা যাবে। টাকা তোলা বা অন্যকে পাঠানো যাবে না।',
+                        const Text('এই ব্যালেন্স SB Style Beyond-এ কেনাকাটায় খরচ করা যাবে, অথবা নিচের আবেদনে তুলে নেওয়া যাবে। অন্যকে পাঠানো যাবে না।',
                             style: TextStyle(color: Color(0xFFE9D7B0), fontSize: 12.5, height: 1.5)),
                       ]),
                     ),
@@ -4153,6 +4200,65 @@ class _WalletPageState extends State<WalletPage> {
                             ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
                             : const Text('Submit'),
                       ),
+                    ],
+                    const SizedBox(height: 22),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+                      child: Form(
+                        key: wdForm,
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Text('🏧 টাকা তোলার আবেদন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                          const SizedBox(height: 4),
+                          Text('ব্যালেন্স থেকে বিকাশ/নগদে তুলতে পারবেন (সর্বনিম্ন ৳১০০)। আমরা যাচাই করে সাধারণত ২৪ ঘণ্টার মধ্যে পাঠাব।${pendingWd > 0 ? '\nঅপেক্ষমাণ আবেদন: ${money(pendingWd)}' : ''}',
+                              style: const TextStyle(color: kMuted, fontSize: 12.5, height: 1.5)),
+                          const SizedBox(height: 10),
+                          Wrap(spacing: 8, children: [
+                            for (final m in ['bKash', 'Nagad']) ChoiceChip(label: Text(m), selected: wdMethod == m, onSelected: (_) => setState(() => wdMethod = m)),
+                          ]),
+                          const SizedBox(height: 10),
+                          TextFormField(
+                            controller: wdNumC,
+                            decoration: _deco('যে $wdMethod নম্বরে টাকা পাবেন'),
+                            keyboardType: TextInputType.phone,
+                            validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+                          ),
+                          const SizedBox(height: 10),
+                          TextFormField(
+                            controller: wdAmtC,
+                            decoration: _deco('কত টাকা তুলবেন'),
+                            keyboardType: TextInputType.number,
+                            validator: (v) {
+                              final n = int.tryParse((v ?? '').trim());
+                              return n != null && n >= 100 && n <= 20000 ? null : '১০০ থেকে ২০,০০০ টাকার মধ্যে দিন';
+                            },
+                          ),
+                          if (wdError.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(wdError, style: const TextStyle(color: Color(0xFFB3261E)))),
+                          const SizedBox(height: 12),
+                          FilledButton(
+                            onPressed: wdSending || balance < 100 ? null : submitWd,
+                            child: wdSending
+                                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                                : Text(balance < 100 ? 'ব্যালেন্স ৳১০০-এর কম' : 'আবেদন পাঠান'),
+                          ),
+                        ]),
+                      ),
+                    ),
+                    if (wds.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      const Text('তোলার আবেদন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      const SizedBox(height: 8),
+                      for (final h in wds)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                          child: Row(children: [
+                            Expanded(child: Text('৳${h['amount']} · ${h['method']}\n${h['number']}', style: const TextStyle(height: 1.5))),
+                            Text('${h['status']}',
+                                style: TextStyle(fontWeight: FontWeight.bold, color: h['status'] == 'সম্পন্ন' ? Colors.green : h['status'] == 'বাতিল' ? Colors.red : kGold)),
+                          ]),
+                        ),
                     ],
                     if (hist.isNotEmpty) ...[
                       const SizedBox(height: 22),
