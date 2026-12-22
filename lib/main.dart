@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'dart:io' show Directory, File;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:flutter/material.dart' as m show Text;
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:qr_flutter/qr_flutter.dart';
@@ -13,11 +14,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'auth.dart';
+import 'i18n.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await auth.restore();
   await wish.restore();
+  await loadLang();
   store.load();
   runApp(const SbApp());
   WidgetsBinding.instance.addPostFrameCallback((_) => checkUpdate());
@@ -344,7 +347,15 @@ class SbApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<String>(
+      valueListenable: lang,
+      builder: (_, l, __) => _app(l),
+    );
+  }
+
+  Widget _app(String l) {
     return MaterialApp(
+      key: ValueKey(l),
       navigatorKey: navKey,
       title: 'SB Style Beyond',
       debugShowCheckedModeBanner: false,
@@ -406,15 +417,15 @@ class Shell extends StatelessWidget {
             selectedIndex: tab.value,
             onDestinationSelected: (i) => tab.value = i,
             destinations: [
-              const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'হোম'),
+              NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: tr('হোম')),
               NavigationDestination(
                 icon: Badge(label: Text(bn(cart.count)), isLabelVisible: cart.count > 0, child: const Icon(Icons.shopping_cart_outlined)),
                 selectedIcon: const Icon(Icons.shopping_cart),
-                label: 'কার্ট',
+                label: tr('কার্ট'),
               ),
-              const NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront), label: 'রিসেলার'),
-              const NavigationDestination(icon: Icon(Icons.phone_android_outlined), selectedIcon: Icon(Icons.phone_android), label: 'রিচার্জ'),
-              const NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'প্রোফাইল'),
+              NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront), label: tr('রিসেলার')),
+              NavigationDestination(icon: Icon(Icons.phone_android_outlined), selectedIcon: Icon(Icons.phone_android), label: tr('রিচার্জ')),
+              NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: tr('প্রোফাইল')),
             ],
           ),
         );
@@ -604,7 +615,7 @@ class _HomePageState extends State<HomePage> {
               child: TextField(
                 onChanged: (v) => setState(() => q = v.trim()),
                 decoration: InputDecoration(
-                  hintText: 'পোশাক খুঁজুন...',
+                  hintText: tr('পোশাক খুঁজুন...'),
                   prefixIcon: const Icon(Icons.search),
                   filled: true,
                   fillColor: Colors.white,
@@ -921,7 +932,7 @@ class _ProductPageState extends State<ProductPage> {
       appBar: AppBar(actions: [
         IconButton(
           icon: const Icon(Icons.share_outlined),
-          tooltip: 'শেয়ার',
+          tooltip: tr('শেয়ার'),
           onPressed: () => Share.share('${p.name} — ${money(p.price)}\nSB Style Beyond-এ দেখুন: $kShopUrl?p=${p.id}'),
         ),
         HeartButton(p.id),
@@ -1244,7 +1255,7 @@ class _ReviewsSectionState extends State<ReviewsSection> {
                   icon: Icon(i <= rating ? Icons.star : Icons.star_border, color: const Color(0xFFE2A21A), size: 32),
                 ),
             ]),
-            TextField(controller: tc, maxLines: 3, maxLength: 500, decoration: const InputDecoration(hintText: 'পণ্য কেমন লাগলো? (ঐচ্ছিক)')),
+            TextField(controller: tc, maxLines: 3, maxLength: 500, decoration: InputDecoration(hintText: tr('পণ্য কেমন লাগলো? (ঐচ্ছিক)'))),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')),
@@ -1396,7 +1407,7 @@ class _CouponBoxState extends State<CouponBox> {
             controller: ctrl,
             textCapitalization: TextCapitalization.characters,
             decoration: InputDecoration(
-              hintText: 'কুপন কোড',
+              hintText: tr('কুপন কোড'),
               filled: true,
               fillColor: Colors.white,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
@@ -1599,7 +1610,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
   }
 
   InputDecoration deco(String hint) => InputDecoration(
-        hintText: hint,
+        hintText: tr(hint),
         filled: true,
         fillColor: Colors.white,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
@@ -1617,16 +1628,16 @@ class _CheckoutPageState extends State<CheckoutPage> {
       body: Form(
         key: form,
         child: ListView(padding: const EdgeInsets.all(16), children: [
-          TextFormField(controller: nameC, decoration: deco('আপনার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? 'নাম দিন' : null),
+          TextFormField(controller: nameC, decoration: deco('আপনার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? tr('নাম দিন') : null),
           const SizedBox(height: 10),
           TextFormField(
             controller: phoneC,
             decoration: deco('মোবাইল নম্বর (01XXXXXXXXX)'),
             keyboardType: TextInputType.phone,
-            validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+            validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক মোবাইল নম্বর দিন'),
           ),
           const SizedBox(height: 10),
-          TextFormField(controller: addrC, decoration: deco('পূর্ণ ঠিকানা'), validator: (v) => (v ?? '').trim().isEmpty ? 'ঠিকানা দিন' : null),
+          TextFormField(controller: addrC, decoration: deco('পূর্ণ ঠিকানা'), validator: (v) => (v ?? '').trim().isEmpty ? tr('ঠিকানা দিন') : null),
           const SizedBox(height: 20),
           const Text('ডেলিভারি এলাকা', style: TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
@@ -1686,14 +1697,14 @@ class _CheckoutPageState extends State<CheckoutPage> {
               controller: trxC,
               decoration: deco('TrxID (যেমন: 9K7A1B2C3D)'),
               textCapitalization: TextCapitalization.characters,
-              validator: (v) => RegExp(r'^[A-Za-z0-9]{6,20}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক TrxID দিন',
+              validator: (v) => RegExp(r'^[A-Za-z0-9]{6,20}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক TrxID দিন'),
             ),
             const SizedBox(height: 10),
             TextFormField(
               controller: payPhoneC,
               decoration: deco('যে নম্বর থেকে টাকা পাঠিয়েছেন'),
               keyboardType: TextInputType.phone,
-              validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+              validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক মোবাইল নম্বর দিন'),
             ),
           ],
           const SizedBox(height: 20),
@@ -1808,6 +1819,27 @@ class ProfilePage extends StatelessWidget {
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => e[1] as Widget)),
             ),
           ),
+        Card(
+          color: Colors.white,
+          elevation: 0,
+          margin: const EdgeInsets.only(bottom: 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Row(children: [
+              const Expanded(child: m.Text('🌐 ভাষা / Language')),
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 'bn', label: m.Text('বাংলা')),
+                  ButtonSegment(value: 'en', label: m.Text('English')),
+                ],
+                selected: {lang.value},
+                onSelectionChanged: (v) => setLang(v.first),
+              ),
+            ]),
+          ),
+        ),
         if (auth.loggedIn)
           OutlinedButton(onPressed: () => auth.logout(), child: const Text('লগআউট')),
       ]),
@@ -1834,7 +1866,7 @@ class _AuthPageState extends State<AuthPage> {
   String error = '';
 
   InputDecoration deco(String hint) => InputDecoration(
-        hintText: hint,
+        hintText: tr(hint),
         filled: true,
         fillColor: Colors.white,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
@@ -1933,13 +1965,13 @@ class _AuthPageState extends State<AuthPage> {
               ChoiceChip(label: const Text('ইমেইল দিয়ে'), selected: !byPhone, onSelected: (_) => setState(() => byPhone = false)),
             ]),
             const SizedBox(height: 12),
-            TextFormField(controller: nameC, decoration: deco('আপনার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? 'নাম দিন' : null),
+            TextFormField(controller: nameC, decoration: deco('আপনার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? tr('নাম দিন') : null),
             const SizedBox(height: 10),
             TextFormField(
               controller: phoneC,
               decoration: deco('মোবাইল নম্বর (01XXXXXXXXX)'),
               keyboardType: TextInputType.phone,
-              validator: (v) => AuthState.normPhone(v ?? '') != null ? null : 'সঠিক মোবাইল নম্বর দিন',
+              validator: (v) => AuthState.normPhone(v ?? '') != null ? null : tr('সঠিক মোবাইল নম্বর দিন'),
             ),
             if (!byPhone) ...[
               const SizedBox(height: 10),
@@ -1947,7 +1979,7 @@ class _AuthPageState extends State<AuthPage> {
                 controller: emailC,
                 decoration: deco('ইমেইল'),
                 keyboardType: TextInputType.emailAddress,
-                validator: (v) => (v ?? '').contains('@') ? null : 'সঠিক ইমেইল দিন',
+                validator: (v) => (v ?? '').contains('@') ? null : tr('সঠিক ইমেইল দিন'),
               ),
             ],
           ] else
@@ -1955,14 +1987,14 @@ class _AuthPageState extends State<AuthPage> {
               controller: idC,
               decoration: deco('ইমেইল বা ফোন নম্বর'),
               keyboardType: TextInputType.emailAddress,
-              validator: (v) => AuthState.toEmail(v ?? '') != null ? null : 'সঠিক ইমেইল বা ফোন নম্বর দিন',
+              validator: (v) => AuthState.toEmail(v ?? '') != null ? null : tr('সঠিক ইমেইল বা ফোন নম্বর দিন'),
             ),
           const SizedBox(height: 10),
           TextFormField(
             controller: passC,
             decoration: deco('পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)'),
             obscureText: true,
-            validator: (v) => (v ?? '').length >= 6 ? null : 'কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন',
+            validator: (v) => (v ?? '').length >= 6 ? null : tr('কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন'),
           ),
           if (error.isNotEmpty)
             Padding(
@@ -2030,7 +2062,7 @@ class _MyOrdersPageState extends State<MyOrdersPage> {
               controller: reasonC,
               maxLines: 3,
               maxLength: 400,
-              decoration: const InputDecoration(hintText: 'কারণ লিখুন (যেমন: সাইজ ছোট হয়েছে)', border: OutlineInputBorder()),
+              decoration: InputDecoration(hintText: tr('কারণ লিখুন (যেমন: সাইজ ছোট হয়েছে)'), border: const OutlineInputBorder()),
             ),
           ]),
           actions: [
@@ -2292,7 +2324,7 @@ class _AddressPageState extends State<AddressPage> {
   }
 
   InputDecoration deco(String hint) => InputDecoration(
-        hintText: hint,
+        hintText: tr(hint),
         filled: true,
         fillColor: Colors.white,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
@@ -2569,7 +2601,7 @@ Future<void> shareProduct(BuildContext context, Product p, List<String> imgs, St
 }
 
 InputDecoration _deco(String hint) => InputDecoration(
-      hintText: hint,
+      hintText: tr(hint),
       filled: true,
       fillColor: Colors.white,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
@@ -2821,13 +2853,13 @@ class _ResellerApplyState extends State<ResellerApply> {
         const SizedBox(height: 18),
         const Text('আপনার তথ্য', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         const SizedBox(height: 8),
-        TextFormField(controller: nameC, decoration: _deco('আপনার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? 'নাম দিন' : null),
+        TextFormField(controller: nameC, decoration: _deco('আপনার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? tr('নাম দিন') : null),
         const SizedBox(height: 10),
         TextFormField(
           controller: phoneC,
           decoration: _deco('মোবাইল নম্বর (01XXXXXXXXX)'),
           keyboardType: TextInputType.phone,
-          validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+          validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক মোবাইল নম্বর দিন'),
         ),
         const SizedBox(height: 16),
         if (fee == 0) ...[
@@ -2858,14 +2890,14 @@ class _ResellerApplyState extends State<ResellerApply> {
             controller: trxC,
             decoration: _deco('TrxID'),
             textCapitalization: TextCapitalization.characters,
-            validator: (v) => RegExp(r'^[A-Za-z0-9]{6,20}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক TrxID দিন',
+            validator: (v) => RegExp(r'^[A-Za-z0-9]{6,20}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক TrxID দিন'),
           ),
           const SizedBox(height: 10),
           TextFormField(
             controller: payPhoneC,
             decoration: _deco('যে নম্বর থেকে টাকা পাঠিয়েছেন'),
             keyboardType: TextInputType.phone,
-            validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+            validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক মোবাইল নম্বর দিন'),
           ),
           if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(error, style: const TextStyle(color: Color(0xFFB3261E)))),
           const SizedBox(height: 16),
@@ -3245,16 +3277,16 @@ class _ResellerProductPageState extends State<ResellerProductPage> {
           const SizedBox(height: 16),
           const Text('ক্রেতার তথ্য', style: TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          TextFormField(controller: nameC, decoration: _deco('ক্রেতার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? 'নাম দিন' : null),
+          TextFormField(controller: nameC, decoration: _deco('ক্রেতার নাম'), validator: (v) => (v ?? '').trim().isEmpty ? tr('নাম দিন') : null),
           const SizedBox(height: 10),
           TextFormField(
             controller: phoneC,
             decoration: _deco('ক্রেতার মোবাইল (01XXXXXXXXX)'),
             keyboardType: TextInputType.phone,
-            validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+            validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক মোবাইল নম্বর দিন'),
           ),
           const SizedBox(height: 10),
-          TextFormField(controller: addrC, decoration: _deco('ক্রেতার পূর্ণ ঠিকানা'), validator: (v) => (v ?? '').trim().isEmpty ? 'ঠিকানা দিন' : null),
+          TextFormField(controller: addrC, decoration: _deco('ক্রেতার পূর্ণ ঠিকানা'), validator: (v) => (v ?? '').trim().isEmpty ? tr('ঠিকানা দিন') : null),
           const SizedBox(height: 10),
           Wrap(spacing: 8, children: [
             ChoiceChip(label: Text('ঢাকার ভেতরে (${money(store.feeDhaka)})'), selected: dhaka, onSelected: (_) => setState(() => dhaka = true)),
@@ -3365,7 +3397,7 @@ class _LoyaltyPageState extends State<LoyaltyPage> {
       initialDate: DateTime(2000, 1, 1),
       firstDate: DateTime(1950),
       lastDate: DateTime.now(),
-      helpText: 'আপনার জন্মতারিখ',
+      helpText: tr('আপনার জন্মতারিখ'),
     );
     if (d == null) return;
     final v = '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -3726,7 +3758,7 @@ class _RechargePageState extends State<RechargePage> {
                         controller: numC,
                         decoration: _deco('যে নম্বরে হবে (01XXXXXXXXX)'),
                         keyboardType: TextInputType.phone,
-                        validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+                        validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক মোবাইল নম্বর দিন'),
                       ),
                       const SizedBox(height: 14),
                       SegmentedButton<String>(
@@ -3805,14 +3837,14 @@ class _RechargePageState extends State<RechargePage> {
                           controller: trxC,
                           decoration: _deco('TrxID'),
                           textCapitalization: TextCapitalization.characters,
-                          validator: (v) => RegExp(r'^[A-Za-z0-9]{6,20}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক TrxID দিন',
+                          validator: (v) => RegExp(r'^[A-Za-z0-9]{6,20}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক TrxID দিন'),
                         ),
                         const SizedBox(height: 10),
                         TextFormField(
                           controller: payPhoneC,
                           decoration: _deco('যে নম্বর থেকে টাকা পাঠিয়েছেন'),
                           keyboardType: TextInputType.phone,
-                          validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+                          validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক মোবাইল নম্বর দিন'),
                         ),
                         if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(error, style: const TextStyle(color: Color(0xFFB3261E)))),
                         const SizedBox(height: 16),
@@ -4183,14 +4215,14 @@ class _WalletPageState extends State<WalletPage> {
                         controller: trxC,
                         decoration: _deco('TrxID'),
                         textCapitalization: TextCapitalization.characters,
-                        validator: (v) => RegExp(r'^[A-Za-z0-9]{6,20}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক TrxID দিন',
+                        validator: (v) => RegExp(r'^[A-Za-z0-9]{6,20}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক TrxID দিন'),
                       ),
                       const SizedBox(height: 10),
                       TextFormField(
                         controller: payPhoneC,
                         decoration: _deco('যে নম্বর থেকে টাকা পাঠিয়েছেন'),
                         keyboardType: TextInputType.phone,
-                        validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+                        validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক মোবাইল নম্বর দিন'),
                       ),
                       if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(error, style: const TextStyle(color: Color(0xFFB3261E)))),
                       const SizedBox(height: 16),
@@ -4221,7 +4253,7 @@ class _WalletPageState extends State<WalletPage> {
                             controller: wdNumC,
                             decoration: _deco('যে $wdMethod নম্বরে টাকা পাবেন'),
                             keyboardType: TextInputType.phone,
-                            validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : 'সঠিক মোবাইল নম্বর দিন',
+                            validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক মোবাইল নম্বর দিন'),
                           ),
                           const SizedBox(height: 10),
                           TextFormField(
