@@ -564,6 +564,7 @@ class Api {
 
   static Future<Map<String, dynamic>?> live() => _one('settings/live');
   static Future<Map<String, dynamic>?> loyalty() => _one('settings/loyalty');
+  static Future<Map<String, dynamic>?> bundles() => _one('settings/bundles');
 
   // ---- ফেরত/বদল ----
   static Future<bool> addReturn(String orderId, Map<String, dynamic> data, String token) async {

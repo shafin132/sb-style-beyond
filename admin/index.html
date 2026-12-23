@@ -122,6 +122,7 @@ function listen(){
   unsubs.push(db.collection("settings").doc("live").onSnapshot(function(d){S.live=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^lv/))render()},function(){}));
   unsubs.push(db.collection("settings").doc("recharge").onSnapshot(function(d){S.rcfg=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^rc/))render()},function(){}));
   unsubs.push(db.collection("recharges").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.rech=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
+  unsubs.push(db.collection("settings").doc("bundles").onSnapshot(function(d){S.bundles=d.exists?(d.data().items||[]):[];if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^bd/))render()},function(){}));
   unsubs.push(db.collection("settings").doc("packs").onSnapshot(function(d){S.packs=d.exists?(d.data().items||[]):[];if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^pk/))render()},function(){}));
   unsubs.push(db.collection("polls").orderBy("createdAt","desc").limit(20).onSnapshot(function(s){S.polls=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^(pq|pl)/))render()},function(){}));
   unsubs.push(db.collection("pollVotes").limit(5000).onSnapshot(function(s){S.pv=s.docs.map(function(d){return d.data()});if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^(pq|pl)/))render()},function(){}));
@@ -383,7 +384,7 @@ function promo(){
   +'<div class="card"><b>ডেলিভারি চার্জ</b><label>ঢাকার ভেতরে (৳)</label><input id="dd" type="number" inputmode="numeric" value="'+esc(dv.dhaka!==undefined?dv.dhaka:80)+'"><label>ঢাকার বাইরে (৳)</label><input id="do" type="number" inputmode="numeric" value="'+esc(dv.outside!==undefined?dv.outside:80)+'"><label>এত টাকার বেশি কিনলে ফ্রি (০ দিলে ফ্রি নেই)</label><input id="df" type="number" inputmode="numeric" value="'+esc(dv.freeAbove!==undefined?dv.freeAbove:3000)+'"><button class="btn" style="margin-top:12px" onclick="saveDel()">চার্জ সেভ</button></div>'
   +'<div class="card"><b>পেমেন্ট নম্বর (ক্রেতা এখানে টাকা পাঠাবে)</b><label>বিকাশ নম্বর</label><input id="pbk" inputmode="numeric" value="'+esc(py.bkash||"")+'" placeholder="01XXXXXXXXX"><label>নগদ নম্বর</label><input id="png" inputmode="numeric" value="'+esc(py.nagad||"")+'" placeholder="01XXXXXXXXX"><button class="btn" style="margin-top:12px" onclick="savePay()">নম্বর সেভ</button></div>'
   +slidesCard()
-  +pollsCard()
+  +pollsCard()+bundlesCard()
   +liveCard()
   +rechargeCfgCard()
   +loyaltyCard()
@@ -506,6 +507,22 @@ function rechargeCfgCard(){
   +'<p class="mut" style="margin-top:8px">এখন: '+(c.on===false?'<b style="color:var(--red)">বন্ধ</b>':'চালু')+'</p></div>'+packsCard();
 }
 function saveRech(on){db.collection("settings").doc("recharge").set({on:on,note:$("rcn").value.trim(),feePct:Math.max(0,Math.min(20,parseFloat($("rcf").value)||0))}).then(function(){toast(on?"চালু ✓":"বন্ধ করা হয়েছে")},err)}
+var bdSel={};
+function bundlesCard(){
+  var l=S.bundles||[],ps=S.products.filter(function(p){return p.active!==false});
+  return '<div class="card"><b>🎁 সেট অফার (বান্ডেল)</b><p class="mut" style="margin:4px 0 8px">২–৪টি পণ্য বেছে ছাড় % দিন। ক্রেতার কার্টে সেটের সব পণ্য থাকলে ছাড় নিজে থেকে বসে যাবে।</p>'
+  +(l.length?l.map(function(x,i){var nm=(x.ids||[]).map(function(id){var p=S.products.filter(function(y){return y.id===id})[0];return p?p.name:"?"}).join(" + ");return '<div class="pr"><div class="i"><b>'+esc(x.title)+'</b> · '+bn(x.percent)+'% ছাড়<small>'+esc(nm)+'</small></div><button class="btn red sm" onclick="delBundle('+i+')">মুছুন</button></div>'}).join(""):'<p class="mut">কোনো সেট নেই</p>')
+  +'<label>সেটের নাম</label><input id="bdt" placeholder="যেমন: শার্ট + প্যান্ট কম্বো"><label>ছাড় (%)</label><input id="bdp" type="number" inputmode="numeric" placeholder="যেমন: 10">'
+  +'<label>পণ্য বাছুন (২–৪টি)</label>'+ps.map(function(p){return '<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" class="bdc" value="'+p.id+'"> '+esc(p.name)+' ('+money(p.price)+')</label>'}).join("")
+  +'<button class="btn" style="margin-top:12px" onclick="addBundle()">+ সেট যোগ</button></div>';
+}
+function addBundle(){
+  var t=$("bdt").value.trim(),pc=parseInt($("bdp").value,10),ids=[].slice.call(document.querySelectorAll(".bdc:checked")).map(function(e){return e.value});
+  if(!t||!(pc>=1&&pc<=90)||ids.length<2||ids.length>4){toast("নাম, ১–৯০% ছাড় ও ২–৪টি পণ্য দিন");return}
+  var l=(S.bundles||[]).concat([{title:t,percent:pc,ids:ids}]);
+  db.collection("settings").doc("bundles").set({items:l}).then(function(){toast("সেট যোগ হয়েছে ✓")},err);
+}
+function delBundle(i){var l=(S.bundles||[]).slice();l.splice(i,1);db.collection("settings").doc("bundles").set({items:l}).then(function(){toast("মুছেছে")},err)}
 function packsCard(){
   var l=S.packs||[],OPS=["Grameenphone","Robi","Banglalink","Airtel","Teletalk"];
   return '<div class="card"><b>🌐 ইন্টারনেট প্যাক</b>'+(l.length?l.map(function(x,i){return '<div class="pr"><div class="i"><b>'+esc(x.op)+'</b> · '+esc(x.title)+'<small>'+money(x.price)+'</small></div><button class="btn red sm" onclick="delPack('+i+')">মুছুন</button></div>'}).join(""):'<p class="mut" style="margin-top:6px">কোনো প্যাক নেই</p>')

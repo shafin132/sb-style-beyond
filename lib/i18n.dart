@@ -61,6 +61,16 @@ class Text extends StatelessWidget {
 }
 
 const _dict = <String, String>{
+  "🎁 সেট অফার": "🎁 Bundle offers",
+  "সেট অফার": "Bundle offer",
+  "🎁 সেট অফার ছাড়": "🎁 Bundle discount",
+  "সেটে": "Bundle",
+  "% ছাড়": "% off",
+  "সেটটি কার্টে যোগ করুন": "Add bundle to cart",
+  "কিছু পণ্য স্টকে নেই": "Some products are out of stock",
+  "সেটটি কার্টে যোগ হয়েছে ✓ ছাড় কার্টে দেখাবে": "Bundle added to cart ✓ The discount shows in the cart",
+  "সেট অফারে": "with bundle offer",
+  "সাশ্রয়": "you save",
   "📏 আপনার সাইজ খুঁজুন": "📏 Find your size",
   "আমার সাইজ কত?": "What's my size?",
   "উচ্চতা ও ওজন দিন, আমরা সাইজ বলে দেব। এটা আনুমানিক, ঢিলা বা টাইট পছন্দ অনুযায়ী বদলাতে পারে।": "Enter your height and weight and we will suggest a size. It is approximate and may vary with your fit preference.",

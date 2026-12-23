@@ -196,6 +196,7 @@ class Store extends ChangeNotifier {
   bool loading = false;
   bool failed = false;
   int feeDhaka = 80, feeOutside = 80, freeAbove = 3000;
+  List<Map<String, dynamic>> bundles = [];
 
   Future<void> load() async {
     if (!Api.enabled) return;
@@ -212,6 +213,10 @@ class Store extends ChangeNotifier {
           feeOutside = ((d['outside'] ?? feeOutside) as num).toInt();
           freeAbove = ((d['freeAbove'] ?? freeAbove) as num).toInt();
         }
+      } catch (_) {}
+      try {
+        final bd = await Api.bundles();
+        bundles = ((bd?['items'] as List?) ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
       } catch (_) {}
       final b = await Api.banner();
       if (b != null) {
@@ -283,7 +288,32 @@ class Cart extends ChangeNotifier {
 
   int get count => items.fold(0, (a, i) => a + i.qty);
   int get subtotal => items.fold(0, (a, i) => a + i.qty * i.product.price);
-  int get discount => subtotal * couponPercent ~/ 100;
+  int get couponDiscount => subtotal * couponPercent ~/ 100;
+
+  /// সেট অফার: সেটের সব পণ্য কার্টে থাকলে প্রতিটি সেটে ছাড় (স্বয়ংক্রিয়)
+  int get bundleDiscount {
+    var d = 0;
+    for (final b in store.bundles) {
+      final ids = ((b['ids'] as List?) ?? []).map((e) => e.toString()).toList();
+      final pct = ((b['percent'] ?? 0) as num).toInt();
+      if (ids.length < 2 || pct <= 0) continue;
+      var sets = 1 << 30, price = 0;
+      for (final id in ids) {
+        final its = items.where((i) => i.product.id == id).toList();
+        final q = its.fold<int>(0, (a, i) => a + i.qty);
+        if (q == 0) {
+          sets = 0;
+          break;
+        }
+        if (q < sets) sets = q;
+        price += its.first.product.price;
+      }
+      if (sets > 0) d += sets * price * pct ~/ 100;
+    }
+    return d;
+  }
+
+  int get discount => (couponDiscount + bundleDiscount).clamp(0, subtotal);
   bool dhaka = true;
   int get delivery {
     if (items.isEmpty) return 0;
@@ -637,6 +667,7 @@ class _HomePageState extends State<HomePage> {
       const SliverToBoxAdapter(child: LiveStrip()),
       const SliverToBoxAdapter(child: WalletPeek()),
       const SliverToBoxAdapter(child: BannerCarousel()),
+      const SliverToBoxAdapter(child: BundleSection()),
       const SliverToBoxAdapter(child: PollSection()),
       SliverToBoxAdapter(
         child: SizedBox(
@@ -1372,7 +1403,8 @@ class OrderSummary extends StatelessWidget {
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
       child: Column(children: [
         line('সাবটোটাল', money(cart.subtotal)),
-        if (cart.discount > 0) line('কুপন ছাড় (${cart.couponCode})', '− ${money(cart.discount)}'),
+        if (cart.couponDiscount > 0) line('কুপন ছাড় (${cart.couponCode})', '− ${money(cart.couponDiscount)}'),
+        if (cart.bundleDiscount > 0) line('🎁 সেট অফার ছাড়', '− ${money(cart.bundleDiscount)}'),
         line('ডেলিভারি চার্জ', cart.delivery == 0 ? 'ফ্রি' : money(cart.delivery)),
         const Divider(),
         line('মোট', money(cart.total), bold: true),
@@ -4707,4 +4739,158 @@ Future<String?> showSizeFinder(BuildContext context, List<String> avail) async {
       ),
     ),
   );
+}
+
+
+// ---------- সেট অফার ----------
+class BundleSection extends StatelessWidget {
+  const BundleSection({super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: store,
+        builder: (context, _) {
+          final list = <Widget>[];
+          for (final b in store.bundles) {
+            final ps = <Product>[];
+            for (final id in ((b['ids'] as List?) ?? [])) {
+              final m = store.items.where((x) => x.id == id.toString());
+              if (m.isNotEmpty) ps.add(m.first);
+            }
+            final pct = ((b['percent'] ?? 0) as num).toInt();
+            if (ps.length < 2 || pct <= 0) continue;
+            final sum = ps.fold<int>(0, (a, p) => a + p.price);
+            final now = sum - sum * pct ~/ 100;
+            list.add(InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BundlePage(b['title']?.toString() ?? 'সেট অফার', ps, pct))),
+              child: Container(
+                width: 230,
+                margin: const EdgeInsets.only(right: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: kGold.withOpacity(0.5))),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    for (final p in ps.take(4))
+                      Container(
+                        width: 44,
+                        height: 44,
+                        margin: const EdgeInsets.only(right: 6),
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(10)),
+                        alignment: Alignment.center,
+                        child: productPic(p, 22),
+                      ),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text('${b['title'] ?? 'সেট অফার'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  Row(children: [
+                    Text(money(now), style: const TextStyle(fontWeight: FontWeight.bold, color: kGold, fontSize: 16)),
+                    const SizedBox(width: 6),
+                    Text(money(sum), style: const TextStyle(color: kMuted, decoration: TextDecoration.lineThrough)),
+                  ]),
+                  Text('সেটে ${bn(pct)}% ছাড়', style: const TextStyle(color: Color(0xFF2E7D32), fontSize: 12.5, fontWeight: FontWeight.bold)),
+                ]),
+              ),
+            ));
+          }
+          if (list.isEmpty) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 0, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('🎁 সেট অফার', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+              const SizedBox(height: 8),
+              SizedBox(height: 150, child: ListView(scrollDirection: Axis.horizontal, children: list)),
+            ]),
+          );
+        },
+      );
+}
+
+class BundlePage extends StatefulWidget {
+  final String title;
+  final List<Product> ps;
+  final int pct;
+  const BundlePage(this.title, this.ps, this.pct, {super.key});
+  @override
+  State<BundlePage> createState() => _BundlePageState();
+}
+
+class _BundlePageState extends State<BundlePage> {
+  late final Map<String, String?> size = {for (final p in widget.ps) p.id: _firstSize(p)};
+  late final Map<String, String?> color = {for (final p in widget.ps) p.id: p.colorMap.keys.isEmpty ? null : p.colorMap.keys.first};
+
+  String? _firstSize(Product p) {
+    for (final z in p.sizeList) {
+      if ((p.stock[z] ?? 1) > 0) return z;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sum = widget.ps.fold<int>(0, (a, p) => a + p.price);
+    final save = sum * widget.pct ~/ 100;
+    final ready = widget.ps.every((p) => size[p.id] != null && color[p.id] != null);
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title)),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        for (final p in widget.ps)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(12)),
+                  alignment: Alignment.center,
+                  child: productPic(p, 28),
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold))),
+                Text(money(p.price), style: const TextStyle(fontWeight: FontWeight.bold, color: kGold)),
+              ]),
+              const SizedBox(height: 10),
+              Wrap(spacing: 8, children: [
+                for (final z in p.sizeList)
+                  ChoiceChip(
+                    label: Text((p.stock[z] ?? 1) <= 0 ? '$z (শেষ)' : z),
+                    selected: size[p.id] == z,
+                    showCheckmark: false,
+                    onSelected: (p.stock[z] ?? 1) <= 0 ? null : (_) => setState(() => size[p.id] = z),
+                  ),
+              ]),
+              const SizedBox(height: 6),
+              Wrap(spacing: 8, children: [
+                for (final c in p.colorMap.keys) ChoiceChip(label: Text(c), selected: color[p.id] == c, onSelected: (_) => setState(() => color[p.id] = c)),
+              ]),
+            ]),
+          ),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: const Color(0xFFFFF4D6), borderRadius: BorderRadius.circular(14)),
+          child: Text('মোট ${money(sum)} → সেট অফারে ${money(sum - save)} (সাশ্রয় ${money(save)})',
+              textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF8A6A12))),
+        ),
+        const SizedBox(height: 14),
+        FilledButton(
+          onPressed: !ready
+              ? null
+              : () {
+                  for (final p in widget.ps) {
+                    cart.add(p, size[p.id]!, color[p.id]!);
+                  }
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('সেটটি কার্টে যোগ হয়েছে ✓ ছাড় কার্টে দেখাবে')));
+                  Navigator.pop(context);
+                  tab.value = 1;
+                },
+          child: Text(ready ? 'সেটটি কার্টে যোগ করুন' : 'কিছু পণ্য স্টকে নেই'),
+        ),
+      ]),
+    );
+  }
 }
