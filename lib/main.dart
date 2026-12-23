@@ -990,8 +990,19 @@ class _ProductPageState extends State<ProductPage> {
           ),
         Text(p.desc, style: const TextStyle(color: kMuted, height: 1.5)),
         const SizedBox(height: 16),
-        const Text('সাইজ', style: TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
+        Row(children: [
+          const Text('সাইজ', style: TextStyle(fontWeight: FontWeight.bold)),
+          const Spacer(),
+          TextButton.icon(
+            onPressed: () async {
+              final avail = [for (final z in p.sizeList) if ((p.stock[z] ?? 1) > 0) z];
+              final r = await showSizeFinder(context, avail);
+              if (r != null && mounted) setState(() => size = r);
+            },
+            icon: const Icon(Icons.straighten, size: 18),
+            label: const Text('আমার সাইজ কত?'),
+          ),
+        ]),
         Wrap(spacing: 8, children: [
           for (final s in p.sizeList)
             ChoiceChip(
@@ -4602,4 +4613,98 @@ class _WalletPeekState extends State<WalletPeek> {
       ]),
     );
   }
+}
+
+
+/// উচ্চতা ও ওজন থেকে সাইজ বলে দেয়; বেছে নিলে সেই সাইজ ফেরত দেয়
+Future<String?> showSizeFinder(BuildContext context, List<String> avail) async {
+  String saved = '';
+  try {
+    saved = (await SharedPreferences.getInstance()).getString('sb_body') ?? '';
+  } catch (_) {}
+  final parts = saved.split('|');
+  final hC = TextEditingController(text: parts.length == 3 ? parts[0] : '');
+  final wC = TextEditingController(text: parts.length == 3 ? parts[1] : '');
+  var fit = parts.length == 3 ? parts[2] : 'ঠিক';
+  String? result, note;
+  if (!context.mounted) return null;
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    builder: (c) => StatefulBuilder(
+      builder: (c, setS) => Padding(
+        padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.of(c).viewInsets.bottom),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('📏 আপনার সাইজ খুঁজুন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          const SizedBox(height: 4),
+          const Text('উচ্চতা ও ওজন দিন, আমরা সাইজ বলে দেব। এটা আনুমানিক, ঢিলা বা টাইট পছন্দ অনুযায়ী বদলাতে পারে।',
+              style: TextStyle(color: kMuted, fontSize: 12.5, height: 1.5)),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: TextField(controller: hC, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr('উচ্চতা (সেমি)'), hintText: '170', border: const OutlineInputBorder())),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(controller: wC, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr('ওজন (কেজি)'), hintText: '65', border: const OutlineInputBorder())),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, children: [
+            for (final f in ['টাইট', 'ঠিক', 'ঢিলা']) ChoiceChip(label: Text(f), selected: fit == f, onSelected: (_) => setS(() => fit = f)),
+          ]),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: () async {
+              final h = int.tryParse(hC.text.trim()), w = int.tryParse(wC.text.trim());
+              if (h == null || w == null || h < 100 || h > 220 || w < 20 || w > 200) {
+                setS(() {
+                  result = null;
+                  note = 'সঠিক উচ্চতা (১০০–২২০ সেমি) ও ওজন (২০–২০০ কেজি) দিন';
+                });
+                return;
+              }
+              var i = w < 50 ? 0 : w < 63 ? 1 : w < 76 ? 2 : w < 89 ? 3 : 4;
+              if (h >= 178) i++;
+              if (h < 158) i--;
+              if (fit == 'ঢিলা') i++;
+              if (fit == 'টাইট') i--;
+              i = i.clamp(0, allSizes.length - 1);
+              String? pick;
+              for (var d = 0; d < allSizes.length && pick == null; d++) {
+                for (final j in [i + d, i - d]) {
+                  if (j >= 0 && j < allSizes.length && avail.contains(allSizes[j])) {
+                    pick = allSizes[j];
+                    break;
+                  }
+                }
+              }
+              try {
+                (await SharedPreferences.getInstance()).setString('sb_body', '$h|$w|$fit');
+              } catch (_) {}
+              setS(() {
+                result = pick;
+                note = pick == null ? 'এখন কোনো সাইজ স্টকে নেই' : (pick == allSizes[i] ? null : 'আপনার সাইজ ${allSizes[i]}, কিন্তু স্টকে নেই। সবচেয়ে কাছের সাইজ দেখানো হলো।');
+              });
+            },
+            child: const Text('সাইজ দেখুন'),
+          ),
+          if (note != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(note!, style: const TextStyle(color: Color(0xFFB3261E)))),
+          if (result != null) ...[
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: const Color(0xFFFFF4D6), borderRadius: BorderRadius.circular(14)),
+              child: Text('আপনার জন্য সাইজ: $result', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20, color: Color(0xFF8A6A12))),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton(onPressed: () => Navigator.pop(c, result), child: Text('সাইজ $result বেছে নিন')),
+          ],
+        ]),
+      ),
+    ),
+  );
 }

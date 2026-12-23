@@ -61,6 +61,21 @@ class Text extends StatelessWidget {
 }
 
 const _dict = <String, String>{
+  "📏 আপনার সাইজ খুঁজুন": "📏 Find your size",
+  "আমার সাইজ কত?": "What's my size?",
+  "উচ্চতা ও ওজন দিন, আমরা সাইজ বলে দেব। এটা আনুমানিক, ঢিলা বা টাইট পছন্দ অনুযায়ী বদলাতে পারে।": "Enter your height and weight and we will suggest a size. It is approximate and may vary with your fit preference.",
+  "উচ্চতা (সেমি)": "Height (cm)",
+  "ওজন (কেজি)": "Weight (kg)",
+  "টাইট": "Snug",
+  "ঠিক": "Regular",
+  "ঢিলা": "Loose",
+  "সাইজ দেখুন": "Show size",
+  "সঠিক উচ্চতা (১০০–২২০ সেমি) ও ওজন (২০–২০০ কেজি) দিন": "Enter a valid height (100–220 cm) and weight (20–200 kg)",
+  "এখন কোনো সাইজ স্টকে নেই": "No size is in stock right now",
+  "আপনার সাইজ": "Your size is",
+  "কিন্তু স্টকে নেই। সবচেয়ে কাছের সাইজ দেখানো হলো।": "but it is out of stock. Showing the closest size.",
+  "আপনার জন্য সাইজ:": "Your size:",
+  "বেছে নিন": "select",
   "🪙 এই পণ্য কিনলে প্রতি পিসে": "🪙 Buying this product earns you",
   "কয়েন পাবেন": "coins per piece",
   "কয়েন": "coins",
