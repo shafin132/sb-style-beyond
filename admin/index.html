@@ -222,7 +222,7 @@ function openOrder(id){
   var o=S.orders.filter(function(x){return x.id===id})[0];if(!o)return;var c=o.customer||{};
   mopen('<h3>অর্ডারের বিস্তারিত</h3>'
   +'<p style="margin-top:8px"><b>'+esc(c.name)+'</b><br><a href="tel:'+esc(c.phone)+'">'+esc(c.phone)+'</a><br>'+esc(c.address)+(c.source?'<br>📌 উৎস: '+esc(c.source):'')+(c.birthday?'<br>🎂 জন্মদিন: '+bn(parseInt(String(c.birthday).slice(3),10))+'/'+bn(parseInt(String(c.birthday).slice(0,2),10)):'')+'</p>'
-  +'<div style="margin:10px 0;font-size:14px">'+(o.items||[]).map(function(i){return esc(i.name)+' ('+esc(i.size)+', '+esc(i.color)+') × '+bn(i.qty)+' = '+money(i.price*i.qty)}).join("<br>")+'</div>'
+  +'<div style="margin:10px 0;font-size:14px">'+(o.items||[]).map(function(i){return esc(i.name)+(i.preorder?' <b style="color:var(--acc)">⏳প্রি-অর্ডার</b>':'')+' ('+esc(i.size)+', '+esc(i.color)+') × '+bn(i.qty)+' = '+money(i.price*i.qty)}).join("<br>")+'</div>'
   +(o.walletUsed?'<div class="card" style="margin:10px 0;background:#eaf6ea"><b>💰 ওয়ালেট থেকে কাটা: '+money(o.walletUsed)+'</b><br>'+(o.total-o.walletUsed>0?'বাকি '+money(o.total-o.walletUsed)+' ক্রেতার কাছ থেকে নিতে হবে':'পুরো টাকা পরিশোধিত')+'<br>'+(o.walletRefunded?'<span class="mut">↩️ ফেরত দেওয়া হয়েছে</span>':'<button class="btn sec sm" style="margin-top:6px" onclick="refundWallet(\''+id+'\')">অর্ডার বাতিল হলে ওয়ালেটে ফেরত দিন</button>')+'</div>':'')
   +(o.trxId?'<div class="card" style="margin:10px 0;background:#fbf5e9"><b>'+esc(o.payment)+' পেমেন্ট</b><br>TrxID: <b>'+esc(o.trxId)+'</b><br>প্রেরকের নম্বর: '+esc(o.payPhone||"-")+'<br>'+(o.paid?'<span style="color:green">✅ যাচাই হয়েছে</span>':'<button class="btn sm" style="margin-top:6px" onclick="markPaid(\''+id+'\',true)">পেমেন্ট এসেছে — যাচাই করুন</button>')+'</div>':'')+(o.reseller?'<div class="card" style="margin:10px 0;background:#eef6ee"><b>🛍️ রিসেলারের অর্ডার</b><br>'+esc(o.reseller.name)+' · <a href="tel:'+esc(o.reseller.phone)+'">'+esc(o.reseller.phone)+'</a><br>রিসেলার দাম মোট: '+money(o.wholesaleTotal||0)+' · রিসেলারের লাভ: <b>'+money(o.profit||0)+'</b><br>'+(o.status==="ডেলিভারড"?(o.profitPaid?'<span style="color:green">✅ লাভ পরিশোধ হয়েছে</span>':'<button class="btn sm" style="margin-top:6px" onclick="markProfitPaid(\''+id+'\',true)">লাভ পরিশোধ করেছি</button>'):'<span class="mut">ডেলিভারড হলে লাভ পরিশোধযোগ্য</span>')+'</div>':'')+'<div class="mut">সাবটোটাল '+money(o.subtotal||0)+' · ডেলিভারি '+money(o.delivery||0)+(o.discount?' · ছাড় −'+money(o.discount):'')+'</div><b>মোট '+money(o.total||0)+'</b> ('+esc(o.payment)+')'
   +'<label>কুরিয়ার</label><select id="cour"><option value="">— বাছুন —</option>'+COURIERS.map(function(s){return '<option'+(s===o.courier?" selected":"")+'>'+s+'</option>'}).join("")+'</select><label>ট্র্যাকিং / কনসাইনমেন্ট নম্বর (ক্রেতা অ্যাপে দেখবে)</label><input id="trk" value="'+esc(o.trackingId||"")+'">'
@@ -252,7 +252,7 @@ function setStatus(id){
   else if(ns==="বাতিল"&&cut){sign=1;up.stockCut=false}
   var b=db.batch(),acc={};
   if(sign){(o.items||[]).forEach(function(i){var p=S.products.filter(function(x){return x.id===i.productId})[0];
-    if(p&&p.stock&&p.stock[i.size]!==undefined){var k=p.id+"|"+i.size;acc[k]=(acc[k]||0)+sign*(i.qty||0)}});
+    if(p&&!p.preorder&&p.stock&&p.stock[i.size]!==undefined){var k=p.id+"|"+i.size;acc[k]=(acc[k]||0)+sign*(i.qty||0)}});
     Object.keys(acc).forEach(function(k){var a=k.split("|"),u={};u["stock."+a[1]]=firebase.firestore.FieldValue.increment(acc[k]);b.update(db.collection("products").doc(a[0]),u)})}
   var coinMsg="";
   if(ns==="ডেলিভারড"&&!o.coinsGiven&&o.uid&&!o.reseller){
@@ -298,6 +298,7 @@ function editProd(id){
   +'<label style="margin-top:12px">সাইজ ও স্টক (টিক দিলে সংখ্যা দিন; কিছু না দিলে সীমাহীন)</label>'
   +'<div class="szgrid">'+SZ.map(function(z){var on=st[z]!==undefined;return '<div class="sz"><label><input type="checkbox" id="zc_'+z+'" style="width:auto" '+(on?"checked":"")+'> '+z+'</label><input id="zn_'+z+'" type="number" inputmode="numeric" min="0" placeholder="পিস" value="'+(on?esc(st[z]):"")+'"></div>'}).join("")+'</div>'
   +'<label>বিবরণ</label><textarea id="pd" rows="3">'+esc(p.desc)+'</textarea>'
+  +'<label><input id="ppo" type="checkbox" style="width:auto" '+(p.preorder?"checked":"")+'> ⏳ প্রি-অর্ডার পণ্য (স্টক না থাকলেও অর্ডার নেবে)</label><input id="ppn" value="'+esc(p.preorderNote||"")+'" placeholder="কবে আসবে? যেমন: ১৫ জানুয়ারি">'
   +'<label><input id="pa" type="checkbox" style="width:auto" '+(p.active===false?"":"checked")+'> অ্যাপে দেখান</label>'
   +'<div class="row" style="margin-top:14px"><button class="btn" onclick="saveProd(\''+(id||"")+'\')">সেভ</button><button class="btn sec" onclick="closeM()">বন্ধ</button></div>'
   +(id?'<button class="btn red" style="width:100%;margin-top:10px" onclick="delProd(\''+id+'\')">পণ্যটি মুছুন</button>':''));
@@ -339,6 +340,7 @@ function saveProd(id){
   SZ.forEach(function(z){if($("zc_"+z).checked){var n=parseInt($("zn_"+z).value,10);if(isNaN(n)||n<0){bad=true}else stock[z]=n}});
   if(bad){toast("টিক দেওয়া সাইজের স্টক সংখ্যা দিন");return}
   var d={name:$("pn").value.trim(),cat:$("pc").value,price:parseInt($("pp").value,10)||0,emoji:$("pe").value||"👕",bg:$("pb").value,images:curImgs.slice(),image:curImgs[0]||"",colors:curCols.slice(),stock:stock,desc:$("pd").value.trim(),active:$("pa").checked};
+  d.preorder=$("ppo").checked;d.preorderNote=$("ppn").value.trim();
   var cn=parseInt($("pcoin").value,10);if(cn>0)d.coins=cn;else if(id)d.coins=firebase.firestore.FieldValue.delete();
   var sp=parseInt($("psp").value,10),se=$("pse").value;
   if(sp>0&&se){if(sp>=d.price){toast("অফার দাম আসল দামের চেয়ে কম হতে হবে");return}d.salePrice=sp;d.saleEnd=firebase.firestore.Timestamp.fromDate(new Date(se))}

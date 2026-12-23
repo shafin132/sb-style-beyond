@@ -117,8 +117,10 @@ class Product {
   final int oldPrice; // অফার চলাকালে আসল দাম (০ = অফার নেই)
   final DateTime? saleEnd;
   final int coins; // কিনলে প্রতি পিসে যত কয়েন
+  final bool preorder;
+  final String preorderNote;
   const Product(this.id, this.name, this.cat, this.price, this.emoji, this.bg, this.desc,
-      [this.image = '', this.stock = const {}, this.colors = const [], this.oldPrice = 0, this.saleEnd, this.coins = 0]);
+      [this.image = '', this.stock = const {}, this.colors = const [], this.oldPrice = 0, this.saleEnd, this.coins = 0, this.preorder = false, this.preorderNote = '']);
 
   bool get onSale => oldPrice > 0 && saleEnd != null && saleEnd!.isAfter(DateTime.now());
 
@@ -149,11 +151,13 @@ class Product {
       parseColor(m['bg']),
       (m['desc'] ?? '') as String,
       (m['image'] ?? '') as String,
-      stockOf(m['stock']),
+      m['preorder'] == true ? {for (final e in stockOf(m['stock']).entries) e.key: 9999} : stockOf(m['stock']),
       m['colors'] is List ? (m['colors'] as List).map((e) => e.toString()).toList() : const <String>[],
       sale ? base : 0,
       sale ? se : null,
       ((m['coins'] ?? 0) as num).toInt(),
+      m['preorder'] == true,
+      (m['preorderNote'] ?? '').toString(),
     );
   }
 }
@@ -950,6 +954,16 @@ class ProductCard extends StatelessWidget {
                 ),
               ),
               Positioned(top: 4, right: 4, child: HeartButton(p.id)),
+              if (p.preorder)
+                Positioned(
+                  bottom: 6,
+                  left: 6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(color: const Color(0xFF3A2C14), borderRadius: BorderRadius.circular(8)),
+                    child: const Text('⏳ প্রি-অর্ডার', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                  ),
+                ),
               if (p.onSale)
                 Positioned(
                   top: 8,
@@ -1068,6 +1082,14 @@ class _ProductPageState extends State<ProductPage> {
         ]),
         if (p.onSale) SaleTimer(p.saleEnd!),
         const SizedBox(height: 8),
+        if (p.preorder)
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: const Color(0xFFEFE6D2), borderRadius: BorderRadius.circular(12)),
+            child: Text('⏳ প্রি-অর্ডার পণ্য${p.preorderNote.isEmpty ? '' : ': ${p.preorderNote}'}\nএখন অর্ডার করলে পণ্য আসার পর আপনাকে পাঠানো হবে।',
+                style: const TextStyle(height: 1.5, fontWeight: FontWeight.bold)),
+          ),
         if (p.coins > 0)
           Container(
             margin: const EdgeInsets.only(bottom: 8),
@@ -1138,7 +1160,7 @@ class _ProductPageState extends State<ProductPage> {
             Navigator.pop(context);
             toast('কার্টে যোগ হয়েছে ✓');
           },
-          child: const Text('কার্টে যোগ করুন'),
+          child: Text(p.preorder ? 'প্রি-অর্ডারে কার্টে যোগ করুন' : 'কার্টে যোগ করুন'),
         ),
         const SizedBox(height: 10),
         OutlinedButton.icon(
@@ -1683,6 +1705,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 'color': i.color,
                 'qty': i.qty,
                 'price': i.product.price,
+                if (i.product.preorder) 'preorder': true,
               }
           ],
           'subtotal': cart.subtotal,

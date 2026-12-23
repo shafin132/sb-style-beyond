@@ -61,6 +61,10 @@ class Text extends StatelessWidget {
 }
 
 const _dict = <String, String>{
+  "⏳ প্রি-অর্ডার": "⏳ Pre-order",
+  "⏳ প্রি-অর্ডার পণ্য": "⏳ Pre-order product",
+  "এখন অর্ডার করলে পণ্য আসার পর আপনাকে পাঠানো হবে।": "If you order now, it will be shipped once the product arrives.",
+  "প্রি-অর্ডারে কার্টে যোগ করুন": "Add to cart as pre-order",
   "📸 কাস্টমার স্টাইল গ্যালারি": "📸 Customer style gallery",
   "+ আপনার ছবি": "+ Your photo",
   "প্রথম ছবিটি আপনিই দিন! অনুমোদনের পর এখানে দেখাবে।": "Be the first to share a photo! It will show here after approval.",
