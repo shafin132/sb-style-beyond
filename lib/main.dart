@@ -7,6 +7,7 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/material.dart' as m show Text;
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -722,6 +723,7 @@ class _HomePageState extends State<HomePage> {
       const SliverToBoxAdapter(child: WalletPeek()),
       const SliverToBoxAdapter(child: BannerCarousel()),
       const SliverToBoxAdapter(child: BundleSection()),
+      const SliverToBoxAdapter(child: GallerySection()),
       const SliverToBoxAdapter(child: PollSection()),
       SliverToBoxAdapter(
         child: SizedBox(
@@ -4950,6 +4952,207 @@ class _BundlePageState extends State<BundlePage> {
                   tab.value = 1;
                 },
           child: Text(ready ? 'সেটটি কার্টে যোগ করুন' : 'কিছু পণ্য স্টকে নেই'),
+        ),
+      ]),
+    );
+  }
+}
+
+
+// ---------- স্টাইল গ্যালারি ----------
+class GallerySection extends StatefulWidget {
+  const GallerySection({super.key});
+  @override
+  State<GallerySection> createState() => _GallerySectionState();
+}
+
+class _GallerySectionState extends State<GallerySection> {
+  List<Map<String, dynamic>> items = [];
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      items = await Api.gallery();
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  void view(Map<String, dynamic> g) {
+    final prod = store.items.where((x) => x.id == '${g['productId']}');
+    showDialog(
+      context: context,
+      builder: (c) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(child: AspectRatio(aspectRatio: 1, child: picSrc('${g['image'] ?? ''}', '📸', 40, BoxFit.cover))),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${g['name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              if ('${g['caption'] ?? ''}'.isNotEmpty) Text('${g['caption']}', style: const TextStyle(color: kMuted, height: 1.4)),
+              if (prod.isNotEmpty)
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(c);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => ProductPage(prod.first)));
+                  },
+                  child: Text('👕 ${prod.first.name} দেখুন'),
+                ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 0, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('📸 কাস্টমার স্টাইল গ্যালারি', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+          TextButton(
+            onPressed: () async {
+              if (!auth.loggedIn) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ছবি দিতে আগে লগইন করুন (প্রোফাইল থেকে)')));
+                return;
+              }
+              await Navigator.push(context, MaterialPageRoute(builder: (_) => const GalleryPostPage()));
+            },
+            child: const Text('+ আপনার ছবি'),
+          ),
+        ]),
+        if (items.isEmpty)
+          const Padding(padding: EdgeInsets.only(bottom: 6, right: 16), child: Text('প্রথম ছবিটি আপনিই দিন! অনুমোদনের পর এখানে দেখাবে।', style: TextStyle(color: kMuted, fontSize: 13)))
+        else
+          SizedBox(
+            height: 130,
+            child: ListView(scrollDirection: Axis.horizontal, children: [
+              for (final g in items)
+                GestureDetector(
+                  onTap: () => view(g),
+                  child: Container(
+                    width: 110,
+                    margin: const EdgeInsets.only(right: 8),
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                    child: picSrc('${g['image'] ?? ''}', '📸', 30, BoxFit.cover),
+                  ),
+                ),
+            ]),
+          ),
+      ]),
+    );
+  }
+}
+
+class GalleryPostPage extends StatefulWidget {
+  const GalleryPostPage({super.key});
+  @override
+  State<GalleryPostPage> createState() => _GalleryPostPageState();
+}
+
+class _GalleryPostPageState extends State<GalleryPostPage> {
+  String image = '';
+  String? pid;
+  final capC = TextEditingController();
+  bool busy = false;
+  String err = '';
+
+  Future<void> pick() async {
+    try {
+      final f = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 900, maxHeight: 900, imageQuality: 65);
+      if (f == null) return;
+      final bytes = await f.readAsBytes();
+      final data = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+      if (data.length > 380000) {
+        setState(() => err = 'ছবিটা অনেক বড়, ছোট ছবি দিন');
+        return;
+      }
+      setState(() {
+        image = data;
+        err = '';
+      });
+    } catch (_) {
+      setState(() => err = 'ছবি নেওয়া যায়নি, আবার চেষ্টা করুন');
+    }
+  }
+
+  Future<void> send() async {
+    if (image.isEmpty) {
+      setState(() => err = 'আগে একটা ছবি বাছুন');
+      return;
+    }
+    setState(() {
+      busy = true;
+      err = '';
+    });
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      final prod = store.items.where((x) => x.id == pid);
+      await Api.addGallery({
+        'uid': auth.uid,
+        'name': auth.name.isEmpty ? 'ক্রেতা' : auth.name,
+        'productId': pid ?? '',
+        'productName': prod.isEmpty ? '' : prod.first.name,
+        'caption': capC.text.trim(),
+        'image': image,
+        'approved': false,
+        'createdAt': DateTime.now(),
+      }, t);
+      Api.tg('📸 নতুন গ্যালারি ছবি অনুমোদনের অপেক্ষায়!\n👤 ${auth.name}');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ছবি পাঠানো হয়েছে ✓ অনুমোদনের পর দেখাবে')));
+        Navigator.pop(context);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          err = 'পাঠানো যায়নি, আবার চেষ্টা করুন';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('আপনার স্টাইল ছবি দিন')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('আমাদের পোশাক পরা আপনার ছবি দিন। আমরা দেখে অনুমোদন দিলে সবার জন্য গ্যালারিতে দেখাবে।', style: TextStyle(color: kMuted, height: 1.5)),
+        const SizedBox(height: 12),
+        GestureDetector(
+          onTap: pick,
+          child: Container(
+            height: 240,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: kGold.withOpacity(0.4))),
+            alignment: Alignment.center,
+            child: image.isEmpty ? const Text('📷 ছবি বাছতে চাপুন', style: TextStyle(color: kMuted)) : picSrc(image, '📸', 40, BoxFit.cover),
+          ),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          value: pid,
+          isExpanded: true,
+          decoration: InputDecoration(labelText: tr('কোন পণ্য? (ঐচ্ছিক)'), border: const OutlineInputBorder()),
+          items: [for (final p in store.items) DropdownMenuItem(value: p.id, child: Text(p.name, overflow: TextOverflow.ellipsis))],
+          onChanged: (v) => setState(() => pid = v),
+        ),
+        const SizedBox(height: 10),
+        TextField(controller: capC, maxLength: 150, decoration: InputDecoration(labelText: tr('ছোট একটা লেখা (ঐচ্ছিক)'), border: const OutlineInputBorder())),
+        if (err.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(err, style: const TextStyle(color: Color(0xFFB3261E)))),
+        FilledButton(
+          onPressed: busy ? null : send,
+          child: busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Text('ছবি পাঠান'),
         ),
       ]),
     );

@@ -1,0 +1,12 @@
+    match /gallery/{gid} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid','name','productId','productName','caption','image','approved','createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.approved == false
+        && request.resource.data.image is string
+        && request.resource.data.image.size() < 400000
+        && request.resource.data.caption.size() <= 150
+        && request.resource.data.name.size() <= 80;
+      allow read: if resource.data.approved == true || (request.auth != null && (resource.data.uid == request.auth.uid || isAdmin()));
+      allow update, delete: if isAdmin();
+    }

@@ -123,6 +123,7 @@ function listen(){
   unsubs.push(db.collection("settings").doc("recharge").onSnapshot(function(d){S.rcfg=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^rc/))render()},function(){}));
   unsubs.push(db.collection("recharges").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.rech=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("bundles").onSnapshot(function(d){S.bundles=d.exists?(d.data().items||[]):[];if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^bd/))render()},function(){}));
+  unsubs.push(db.collection("gallery").onSnapshot(function(s){S.gallery=s.docs.map(function(d){var x=d.data();x.id=d.id;return x});if(S.tab==="promo")render()},function(){}));
   unsubs.push(db.collection("settings").doc("packs").onSnapshot(function(d){S.packs=d.exists?(d.data().items||[]):[];if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^pk/))render()},function(){}));
   unsubs.push(db.collection("polls").orderBy("createdAt","desc").limit(20).onSnapshot(function(s){S.polls=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^(pq|pl)/))render()},function(){}));
   unsubs.push(db.collection("pollVotes").limit(5000).onSnapshot(function(s){S.pv=s.docs.map(function(d){return d.data()});if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^(pq|pl)/))render()},function(){}));
@@ -384,7 +385,7 @@ function promo(){
   +'<div class="card"><b>ডেলিভারি চার্জ</b><label>ঢাকার ভেতরে (৳)</label><input id="dd" type="number" inputmode="numeric" value="'+esc(dv.dhaka!==undefined?dv.dhaka:80)+'"><label>ঢাকার বাইরে (৳)</label><input id="do" type="number" inputmode="numeric" value="'+esc(dv.outside!==undefined?dv.outside:80)+'"><label>এত টাকার বেশি কিনলে ফ্রি (০ দিলে ফ্রি নেই)</label><input id="df" type="number" inputmode="numeric" value="'+esc(dv.freeAbove!==undefined?dv.freeAbove:3000)+'"><button class="btn" style="margin-top:12px" onclick="saveDel()">চার্জ সেভ</button></div>'
   +'<div class="card"><b>পেমেন্ট নম্বর (ক্রেতা এখানে টাকা পাঠাবে)</b><label>বিকাশ নম্বর</label><input id="pbk" inputmode="numeric" value="'+esc(py.bkash||"")+'" placeholder="01XXXXXXXXX"><label>নগদ নম্বর</label><input id="png" inputmode="numeric" value="'+esc(py.nagad||"")+'" placeholder="01XXXXXXXXX"><button class="btn" style="margin-top:12px" onclick="savePay()">নম্বর সেভ</button></div>'
   +slidesCard()
-  +pollsCard()+bundlesCard()
+  +pollsCard()+bundlesCard()+galleryCard()
   +liveCard()
   +rechargeCfgCard()
   +loyaltyCard()
@@ -527,6 +528,13 @@ function addBundle(){
   db.collection("settings").doc("bundles").set({items:l}).then(function(){toast("সেট যোগ হয়েছে ✓")},err);
 }
 function delBundle(i){var l=(S.bundles||[]).slice();l.splice(i,1);db.collection("settings").doc("bundles").set({items:l}).then(function(){toast("মুছেছে")},err)}
+function galleryCard(){
+  var l=(S.gallery||[]).slice().sort(function(a,b){return (a.approved===b.approved)?0:(a.approved?1:-1)}),np=l.filter(function(x){return !x.approved}).length;
+  return '<div class="card"><b>📸 কাস্টমার গ্যালারি'+(np?' ('+bn(np)+' নতুন)':'')+'</b><p class="mut" style="margin:4px 0 8px">ক্রেতাদের পাঠানো ছবি। অনুমোদন করলে অ্যাপের হোমে দেখাবে।</p>'
+  +(l.length?l.slice(0,30).map(function(x){return '<div class="pr" style="align-items:flex-start;gap:10px"><img src="'+esc(x.image||"")+'" style="width:72px;height:72px;object-fit:cover;border-radius:10px" alt=""><div class="i"><b>'+esc(x.name||"")+'</b>'+(x.approved?' <span style="color:green">✓ দেখাচ্ছে</span>':' <span style="color:var(--red)">অপেক্ষায়</span>')+'<small>'+esc(x.productName||"")+(x.caption?' · '+esc(x.caption):'')+'</small><div class="row" style="margin-top:6px">'+(x.approved?'':'<button class="btn sm" onclick="apGal(\''+x.id+'\')">অনুমোদন</button>')+'<button class="btn red sm" onclick="delGal(\''+x.id+'\')">মুছুন</button></div></div></div>'}).join(""):'<p class="mut">কোনো ছবি নেই</p>')+'</div>';
+}
+function apGal(id){db.collection("gallery").doc(id).update({approved:true}).then(function(){toast("অনুমোদন হয়েছে ✓")},err)}
+function delGal(id){if(!confirm("ছবিটা মুছবেন?"))return;db.collection("gallery").doc(id).delete().then(function(){toast("মুছেছে")},err)}
 function packsCard(){
   var l=S.packs||[],OPS=["Grameenphone","Robi","Banglalink","Airtel","Teletalk"];
   return '<div class="card"><b>🌐 ইন্টারনেট প্যাক</b>'+(l.length?l.map(function(x,i){return '<div class="pr"><div class="i"><b>'+esc(x.op)+'</b> · '+esc(x.title)+'<small>'+money(x.price)+'</small></div><button class="btn red sm" onclick="delPack('+i+')">মুছুন</button></div>'}).join(""):'<p class="mut" style="margin-top:6px">কোনো প্যাক নেই</p>')

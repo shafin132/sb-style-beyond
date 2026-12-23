@@ -484,6 +484,41 @@ class Api {
     return all;
   }
 
+  // ---- স্টাইল গ্যালারি ----
+  static Future<List<Map<String, dynamic>>> gallery() async {
+    final body = jsonEncode({
+      'structuredQuery': {
+        'from': [
+          {'collectionId': 'gallery'}
+        ],
+        'where': {
+          'fieldFilter': {
+            'field': {'fieldPath': 'approved'},
+            'op': 'EQUAL',
+            'value': {'booleanValue': true}
+          }
+        },
+        'limit': 40
+      }
+    });
+    final r = await http
+        .post(Uri.parse('$_base:runQuery?key=$kApiKey'), headers: {'Content-Type': 'application/json'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('gallery ${r.statusCode}');
+    final list = (jsonDecode(r.body) as List).where((e) => e is Map && e['document'] != null).map((e) => _doc(e['document'])).toList();
+    list.sort((a, b) => ((b['createdAt'] ?? '') as String).compareTo((a['createdAt'] ?? '') as String));
+    return list;
+  }
+
+  static Future<void> addGallery(Map<String, dynamic> data, String token) async {
+    final body = jsonEncode({'fields': data.map((k, v) => MapEntry(k, _encode(v)))});
+    final r = await http
+        .post(Uri.parse('$_base/gallery?key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(const Duration(seconds: 40));
+    if (r.statusCode != 200) throw Exception('gallery ${r.statusCode}');
+  }
+
   // ---- ডিজাইন ভোট ----
   static Future<List<Map<String, dynamic>>> polls() async {
     final body = jsonEncode({

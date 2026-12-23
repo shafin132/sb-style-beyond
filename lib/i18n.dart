@@ -61,6 +61,21 @@ class Text extends StatelessWidget {
 }
 
 const _dict = <String, String>{
+  "📸 কাস্টমার স্টাইল গ্যালারি": "📸 Customer style gallery",
+  "+ আপনার ছবি": "+ Your photo",
+  "প্রথম ছবিটি আপনিই দিন! অনুমোদনের পর এখানে দেখাবে।": "Be the first to share a photo! It will show here after approval.",
+  "ছবি দিতে আগে লগইন করুন (প্রোফাইল থেকে)": "Log in first to share a photo (from Profile)",
+  "আপনার স্টাইল ছবি দিন": "Share your style photo",
+  "আমাদের পোশাক পরা আপনার ছবি দিন। আমরা দেখে অনুমোদন দিলে সবার জন্য গ্যালারিতে দেখাবে।": "Share a photo of you wearing our clothes. If we approve it, it will appear in the gallery for everyone.",
+  "📷 ছবি বাছতে চাপুন": "📷 Tap to choose a photo",
+  "কোন পণ্য? (ঐচ্ছিক)": "Which product? (optional)",
+  "ছোট একটা লেখা (ঐচ্ছিক)": "A short note (optional)",
+  "ছবি পাঠান": "Send photo",
+  "আগে একটা ছবি বাছুন": "Choose a photo first",
+  "ছবিটা অনেক বড়, ছোট ছবি দিন": "Photo is too large, use a smaller one",
+  "ছবি নেওয়া যায়নি, আবার চেষ্টা করুন": "Could not load the photo, please try again",
+  "ছবি পাঠানো হয়েছে ✓ অনুমোদনের পর দেখাবে": "Photo sent ✓ It will show after approval",
+  "দেখুন": "View",
   "কোনো বিশেষ সুবিধা নেই": "No special perks",
   "ফ্রি ডেলিভারি": "free delivery",
   "সব কেনায়": "on all purchases",
