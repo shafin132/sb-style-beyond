@@ -425,11 +425,15 @@ function loyaltyCard(){
   +'<label>জন্মদিনের কুপন কোড</label><input id="lyb" value="'+esc(l.bdayCoupon||"")+'" placeholder="BDAY15">'
   +'<label>কমপক্ষে কত পয়েন্টে কুপন নেওয়া যাবে</label><input id="lym" type="number" inputmode="numeric" value="'+esc(l.minRedeem!==undefined?l.minRedeem:100)+'">'
   +'<label>স্টক কমে গেছে ধরার সংখ্যা (এর কম বা সমান হলে সতর্কতা)</label><input id="lyl" type="number" inputmode="numeric" value="'+esc(l.lowStock!==undefined?l.lowStock:3)+'">'
+  +'<label>🥈 সিলভার মেম্বারের ছাড় (%)</label><input id="lys" type="number" inputmode="numeric" value="'+esc(l.silverPct!==undefined?l.silverPct:2)+'">'
+  +'<label>🥇 গোল্ড মেম্বারের ছাড় (%)</label><input id="lyg" type="number" inputmode="numeric" value="'+esc(l.goldPct!==undefined?l.goldPct:5)+'">'
+  +'<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="lysf"'+(l.silverFree?' checked':'')+'> সিলভারে ফ্রি ডেলিভারি</label>'
+  +'<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lygf"'+(l.goldFree!==false?' checked':'')+'> গোল্ডে ফ্রি ডেলিভারি</label>'
   +'<button class="btn" style="margin-top:12px" onclick="saveLoy()">সেভ</button></div>';
 }
 function saveLoy(){
   var n=function(i,d){var v=parseInt($(i).value,10);return isNaN(v)||v<0?d:v};
-  db.collection("settings").doc("loyalty").set({refCoupon:$("lyr").value.trim().toUpperCase().replace(/[^A-Z0-9]/g,""),bdayCoupon:$("lyb").value.trim().toUpperCase().replace(/[^A-Z0-9]/g,""),minRedeem:n("lym",100),lowStock:n("lyl",3)}).then(function(){toast("সেভ হয়েছে ✓")},err);
+  db.collection("settings").doc("loyalty").set({refCoupon:$("lyr").value.trim().toUpperCase().replace(/[^A-Z0-9]/g,""),bdayCoupon:$("lyb").value.trim().toUpperCase().replace(/[^A-Z0-9]/g,""),minRedeem:n("lym",100),lowStock:n("lyl",3),silverPct:Math.min(n("lys",2),50),goldPct:Math.min(n("lyg",5),50),silverFree:$("lysf").checked,goldFree:$("lygf").checked}).then(function(){toast("সেভ হয়েছে ✓")},err);
 }
 
 // ---------- পার্টনার কমিশন ----------

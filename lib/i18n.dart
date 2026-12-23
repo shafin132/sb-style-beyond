@@ -61,6 +61,12 @@ class Text extends StatelessWidget {
 }
 
 const _dict = <String, String>{
+  "কোনো বিশেষ সুবিধা নেই": "No special perks",
+  "ফ্রি ডেলিভারি": "free delivery",
+  "সব কেনায়": "on all purchases",
+  "মেম্বার ছাড়": "member discount",
+  "🥈 সিলভার:": "🥈 Silver:",
+  "🥇 গোল্ড:": "🥇 Gold:",
   "🎁 সেট অফার": "🎁 Bundle offers",
   "সেট অফার": "Bundle offer",
   "🎁 সেট অফার ছাড়": "🎁 Bundle discount",

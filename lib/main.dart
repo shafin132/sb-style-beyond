@@ -21,6 +21,9 @@ Future<void> main() async {
   await auth.restore();
   await wish.restore();
   await loadLang();
+  member.addListener(cart.poke);
+  auth.addListener(member.refresh);
+  member.refresh();
   store.load();
   runApp(const SbApp());
   WidgetsBinding.instance.addPostFrameCallback((_) => checkUpdate());
@@ -281,7 +284,56 @@ class CartItem {
   CartItem(this.product, this.size, this.color, this.qty);
 }
 
+/// মেম্বারশিপ: ডেলিভারড অর্ডারের মোট কেনা থেকে লেভেল (০ ব্রোঞ্জ, ১ সিলভার, ২ গোল্ড) ও সুবিধা
+class Member extends ChangeNotifier {
+  int tier = 0;
+  int silverPct = 2, goldPct = 5;
+  bool silverFree = false, goldFree = true;
+
+  int get pct => tier == 2 ? goldPct : tier == 1 ? silverPct : 0;
+  bool get freeDelivery => tier == 2 ? goldFree : tier == 1 ? silverFree : false;
+  String get label => tier == 2 ? '🥇 গোল্ড' : tier == 1 ? '🥈 সিলভার' : '🥉 ব্রোঞ্জ';
+
+  String perks([int t = -1]) {
+    final x = t < 0 ? tier : t;
+    final pc = x == 2 ? goldPct : x == 1 ? silverPct : 0;
+    final fd = x == 2 ? goldFree : x == 1 ? silverFree : false;
+    final parts = [if (pc > 0) 'সব কেনায় $pc% ছাড়', if (fd) 'ফ্রি ডেলিভারি'];
+    return parts.isEmpty ? 'কোনো বিশেষ সুবিধা নেই' : parts.join(' + ');
+  }
+
+  Future<void> refresh() async {
+    try {
+      final c = await Api.loyalty();
+      if (c != null) {
+        silverPct = ((c['silverPct'] ?? silverPct) as num).toInt();
+        goldPct = ((c['goldPct'] ?? goldPct) as num).toInt();
+        silverFree = (c['silverFree'] ?? silverFree) == true;
+        goldFree = (c['goldFree'] ?? goldFree) == true;
+      }
+    } catch (_) {}
+    var t = 0;
+    try {
+      if (auth.loggedIn) {
+        final tk = await auth.token();
+        if (tk != null) {
+          final list = await Api.myOrders(auth.uid, tk);
+          final spent = list.where((o) => o['status'] == 'ডেলিভারড').fold<int>(0, (a, o) => a + ((o['total'] ?? 0) as num).toInt());
+          final pts = spent ~/ 100;
+          t = pts >= 500 ? 2 : pts >= 200 ? 1 : 0;
+        }
+      }
+    } catch (_) {}
+    tier = t;
+    notifyListeners();
+  }
+}
+
+final member = Member();
+
 class Cart extends ChangeNotifier {
+  void poke() => notifyListeners();
+
   final List<CartItem> items = [];
   String couponCode = '';
   int couponPercent = 0;
@@ -313,10 +365,12 @@ class Cart extends ChangeNotifier {
     return d;
   }
 
-  int get discount => (couponDiscount + bundleDiscount).clamp(0, subtotal);
+  int get memberDiscount => subtotal * member.pct ~/ 100;
+  int get discount => (couponDiscount + bundleDiscount + memberDiscount).clamp(0, subtotal);
   bool dhaka = true;
   int get delivery {
     if (items.isEmpty) return 0;
+    if (member.freeDelivery) return 0;
     if (store.freeAbove > 0 && subtotal >= store.freeAbove) return 0;
     return dhaka ? store.feeDhaka : store.feeOutside;
   }
@@ -1404,6 +1458,7 @@ class OrderSummary extends StatelessWidget {
       child: Column(children: [
         line('সাবটোটাল', money(cart.subtotal)),
         if (cart.couponDiscount > 0) line('কুপন ছাড় (${cart.couponCode})', '− ${money(cart.couponDiscount)}'),
+        if (cart.memberDiscount > 0) line('🏅 ${member.label} মেম্বার ছাড় (${bn(member.pct)}%)', '− ${money(cart.memberDiscount)}'),
         if (cart.bundleDiscount > 0) line('🎁 সেট অফার ছাড়', '− ${money(cart.bundleDiscount)}'),
         line('ডেলিভারি চার্জ', cart.delivery == 0 ? 'ফ্রি' : money(cart.delivery)),
         const Divider(),
@@ -3493,6 +3548,12 @@ class _LoyaltyPageState extends State<LoyaltyPage> {
                     style: const TextStyle(color: kMuted, height: 1.4)),
                 const SizedBox(height: 8),
                 Text('ব্রোঞ্জ → ২০০ পয়েন্টে সিলভার → ৫০০ পয়েন্টে গোল্ড', style: const TextStyle(color: kMuted, fontSize: 13)),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: const Color(0xFFFFF4D6), borderRadius: BorderRadius.circular(12)),
+                  child: Text('🥈 সিলভার: ${member.perks(1)}\n🥇 গোল্ড: ${member.perks(2)}', style: const TextStyle(height: 1.6, fontSize: 13)),
+                ),
                 const SizedBox(height: 10),
                 OutlinedButton(
                   onPressed: points < minRedeem || wa.isEmpty
