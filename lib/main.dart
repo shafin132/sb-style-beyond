@@ -209,6 +209,7 @@ class Store extends ChangeNotifier {
   bool failed = false;
   int feeDhaka = 80, feeOutside = 80, freeAbove = 3000;
   List<Map<String, dynamic>> bundles = [];
+  Map<String, dynamic> outfit = {};
 
   Future<void> load() async {
     if (!Api.enabled) return;
@@ -225,6 +226,9 @@ class Store extends ChangeNotifier {
           feeOutside = ((d['outside'] ?? feeOutside) as num).toInt();
           freeAbove = ((d['freeAbove'] ?? freeAbove) as num).toInt();
         }
+      } catch (_) {}
+      try {
+        outfit = (await Api.outfitCfg()) ?? {};
       } catch (_) {}
       try {
         final bd = await Api.bundles();
@@ -289,8 +293,9 @@ String money(int n) => '৳${bn(n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{
 class CartItem {
   final Product product;
   final String size, color;
+  final bool outfit;
   int qty;
-  CartItem(this.product, this.size, this.color, this.qty);
+  CartItem(this.product, this.size, this.color, this.qty, [this.outfit = false]);
 }
 
 /// মেম্বারশিপ: ডেলিভারড অর্ডারের মোট কেনা থেকে লেভেল (০ ব্রোঞ্জ, ১ সিলভার, ২ গোল্ড) ও সুবিধা
@@ -374,8 +379,19 @@ class Cart extends ChangeNotifier {
     return d;
   }
 
+  /// আউটফিট বিল্ডার: বিল্ডার থেকে যোগ করা পণ্য যত বেশি, ছাড় তত বেশি
+  int get outfitDiscount {
+    final o = items.where((i) => i.outfit).toList();
+    final n = o.fold<int>(0, (a, i) => a + i.qty);
+    if (n < 2 || store.outfit['on'] == false) return 0;
+    int g(String k, int d) => ((store.outfit[k] ?? d) as num).toInt();
+    final pct = n >= 4 ? g('p4', 15) : n == 3 ? g('p3', 10) : g('p2', 5);
+    final sum = o.fold<int>(0, (a, i) => a + i.qty * i.product.price);
+    return sum * pct ~/ 100;
+  }
+
   int get memberDiscount => subtotal * member.pct ~/ 100;
-  int get discount => (couponDiscount + bundleDiscount + memberDiscount).clamp(0, subtotal);
+  int get discount => (couponDiscount + bundleDiscount + outfitDiscount + memberDiscount).clamp(0, subtotal);
   bool dhaka = true;
   int get delivery {
     if (items.isEmpty) return 0;
@@ -397,15 +413,15 @@ class Cart extends ChangeNotifier {
     notifyListeners();
   }
 
-  void add(Product p, String size, String color) {
+  void add(Product p, String size, String color, [bool outfit = false]) {
     for (final i in items) {
-      if (i.product.id == p.id && i.size == size && i.color == color) {
+      if (i.product.id == p.id && i.size == size && i.color == color && i.outfit == outfit) {
         i.qty++;
         notifyListeners();
         return;
       }
     }
-    items.add(CartItem(p, size, color, 1));
+    items.add(CartItem(p, size, color, 1, outfit));
     notifyListeners();
   }
 
@@ -731,6 +747,7 @@ class _HomePageState extends State<HomePage> {
       const SliverToBoxAdapter(child: WalletPeek()),
       const SliverToBoxAdapter(child: BannerCarousel()),
       const SliverToBoxAdapter(child: BundleSection()),
+      const SliverToBoxAdapter(child: OutfitEntry()),
       const SliverToBoxAdapter(child: GallerySection()),
       const SliverToBoxAdapter(child: PollSection()),
       SliverToBoxAdapter(
@@ -1510,6 +1527,7 @@ class OrderSummary extends StatelessWidget {
         line('সাবটোটাল', money(cart.subtotal)),
         if (cart.couponDiscount > 0) line('কুপন ছাড় (${cart.couponCode})', '− ${money(cart.couponDiscount)}'),
         if (cart.memberDiscount > 0) line('🏅 ${member.label} মেম্বার ছাড় (${bn(member.pct)}%)', '− ${money(cart.memberDiscount)}'),
+        if (cart.outfitDiscount > 0) line('🧩 আউটফিট ছাড়', '− ${money(cart.outfitDiscount)}'),
         if (cart.bundleDiscount > 0) line('🎁 সেট অফার ছাড়', '− ${money(cart.bundleDiscount)}'),
         line('ডেলিভারি চার্জ', cart.delivery == 0 ? 'ফ্রি' : money(cart.delivery)),
         const Divider(),
@@ -5241,6 +5259,168 @@ class _View360PageState extends State<View360Page> {
           ]),
         ),
       ),
+    );
+  }
+}
+
+
+// ---------- আউটফিট বিল্ডার ----------
+class OutfitEntry extends StatelessWidget {
+  const OutfitEntry({super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: store,
+        builder: (context, _) {
+          if (store.outfit['on'] == false) return const SizedBox.shrink();
+          int g(String k, int d) => ((store.outfit[k] ?? d) as num).toInt();
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OutfitPage())),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF1B1409), Color(0xFF3A2C14)]), borderRadius: BorderRadius.circular(16)),
+                child: Row(children: [
+                  const Text('🧩', style: TextStyle(fontSize: 30)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text('নিজের আউটফিট বানান', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                      Text('২টিতে ${bn(g('p2', 5))}% · ৩টিতে ${bn(g('p3', 10))}% · ৪টিতে ${bn(g('p4', 15))}% ছাড়', style: const TextStyle(color: Color(0xFFE9D7B0), fontSize: 12.5)),
+                    ]),
+                  ),
+                  const Icon(Icons.chevron_right, color: Colors.white),
+                ]),
+              ),
+            ),
+          );
+        },
+      );
+}
+
+class OutfitPage extends StatefulWidget {
+  const OutfitPage({super.key});
+  @override
+  State<OutfitPage> createState() => _OutfitPageState();
+}
+
+class _OutfitPageState extends State<OutfitPage> {
+  final Set<String> sel = {};
+  final Map<String, String?> size = {}, color = {};
+
+  String? _firstSize(Product p) {
+    for (final z in p.sizeList) {
+      if ((p.stock[z] ?? 1) > 0) return z;
+    }
+    return null;
+  }
+
+  int pctFor(int n) {
+    int g(String k, int d) => ((store.outfit[k] ?? d) as num).toInt();
+    return n >= 4 ? g('p4', 15) : n == 3 ? g('p3', 10) : n == 2 ? g('p2', 5) : 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = store.items;
+    final chosen = items.where((p) => sel.contains(p.id)).toList();
+    final sum = chosen.fold<int>(0, (a, p) => a + p.price);
+    final pct = pctFor(chosen.length);
+    final save = sum * pct ~/ 100;
+    final ready = chosen.length >= 2 && chosen.every((p) => size[p.id] != null && color[p.id] != null);
+    return Scaffold(
+      appBar: AppBar(title: const Text('নিজের আউটফিট বানান')),
+      body: Column(children: [
+        Expanded(
+          child: ListView(padding: const EdgeInsets.all(12), children: [
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Text('পছন্দের পণ্যগুলো বেছে নিন, যত বেশি বাছবেন তত বেশি ছাড়।', style: TextStyle(color: kMuted, height: 1.5)),
+            ),
+            for (final p in items)
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: sel.contains(p.id) ? kGold : Colors.transparent, width: 1.5),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  InkWell(
+                    onTap: () => setState(() {
+                      if (sel.contains(p.id)) {
+                        sel.remove(p.id);
+                      } else if (sel.length < 6) {
+                        sel.add(p.id);
+                        size[p.id] ??= _firstSize(p);
+                        color[p.id] ??= p.colorMap.keys.isEmpty ? null : p.colorMap.keys.first;
+                      }
+                    }),
+                    child: Row(children: [
+                      Container(
+                        width: 54,
+                        height: 54,
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(10)),
+                        alignment: Alignment.center,
+                        child: productPic(p, 26),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold))),
+                      Text(money(p.price), style: const TextStyle(color: kGold, fontWeight: FontWeight.bold)),
+                      Checkbox(value: sel.contains(p.id), onChanged: null),
+                    ]),
+                  ),
+                  if (sel.contains(p.id)) ...[
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 6, children: [
+                      for (final z in p.sizeList)
+                        ChoiceChip(
+                          label: Text((p.stock[z] ?? 1) <= 0 ? '$z (শেষ)' : z),
+                          selected: size[p.id] == z,
+                          showCheckmark: false,
+                          onSelected: (p.stock[z] ?? 1) <= 0 ? null : (_) => setState(() => size[p.id] = z),
+                        ),
+                    ]),
+                    Wrap(spacing: 6, children: [
+                      for (final c in p.colorMap.keys) ChoiceChip(label: Text(c), selected: color[p.id] == c, onSelected: (_) => setState(() => color[p.id] = c)),
+                    ]),
+                  ],
+                ]),
+              ),
+          ]),
+        ),
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+          decoration: const BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 8)]),
+          child: SafeArea(
+            top: false,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(
+                chosen.length < 2 ? 'কমপক্ষে ২টি পণ্য বাছুন' : '${bn(chosen.length)}টি পণ্য · ${money(sum)} → ${money(sum - save)} (${bn(pct)}% ছাড়, সাশ্রয় ${money(save)})',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              FilledButton(
+                onPressed: !ready
+                    ? null
+                    : () {
+                        for (final p in chosen) {
+                          cart.add(p, size[p.id]!, color[p.id]!, true);
+                        }
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('আউটফিট কার্টে যোগ হয়েছে ✓ ছাড় কার্টে দেখাবে')));
+                        Navigator.pop(context);
+                        tab.value = 1;
+                      },
+                child: const Text('আউটফিট কার্টে যোগ করুন'),
+              ),
+            ]),
+          ),
+        ),
+      ]),
     );
   }
 }

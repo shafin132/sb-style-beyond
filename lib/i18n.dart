@@ -61,6 +61,17 @@ class Text extends StatelessWidget {
 }
 
 const _dict = <String, String>{
+  "নিজের আউটফিট বানান": "Build your own outfit",
+  "২টিতে": "for 2 items",
+  "৩টিতে": "for 3 items",
+  "৪টিতে": "for 4 items",
+  "পছন্দের পণ্যগুলো বেছে নিন, যত বেশি বাছবেন তত বেশি ছাড়।": "Pick the products you like. The more you pick, the bigger the discount.",
+  "কমপক্ষে ২টি পণ্য বাছুন": "Pick at least 2 products",
+  "আউটফিট কার্টে যোগ করুন": "Add outfit to cart",
+  "আউটফিট কার্টে যোগ হয়েছে ✓ ছাড় কার্টে দেখাবে": "Outfit added to cart ✓ The discount shows in the cart",
+  "🧩 আউটফিট ছাড়": "🧩 Outfit discount",
+  "টি পণ্য": "items",
+  "ছাড়, সাশ্রয়": "off, you save",
   "ভিডিও দেখুন": "Watch video",
   "৩৬০° ভিউ": "360° view",
   "👆 আঙুল দিয়ে ডানে-বামে টেনে ঘোরান": "👆 Drag left or right to rotate",
