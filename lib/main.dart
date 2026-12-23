@@ -119,8 +119,10 @@ class Product {
   final int coins; // কিনলে প্রতি পিসে যত কয়েন
   final bool preorder;
   final String preorderNote;
+  final String video;
+  final bool view360;
   const Product(this.id, this.name, this.cat, this.price, this.emoji, this.bg, this.desc,
-      [this.image = '', this.stock = const {}, this.colors = const [], this.oldPrice = 0, this.saleEnd, this.coins = 0, this.preorder = false, this.preorderNote = '']);
+      [this.image = '', this.stock = const {}, this.colors = const [], this.oldPrice = 0, this.saleEnd, this.coins = 0, this.preorder = false, this.preorderNote = '', this.video = '', this.view360 = false]);
 
   bool get onSale => oldPrice > 0 && saleEnd != null && saleEnd!.isAfter(DateTime.now());
 
@@ -158,6 +160,8 @@ class Product {
       ((m['coins'] ?? 0) as num).toInt(),
       m['preorder'] == true,
       (m['preorderNote'] ?? '').toString(),
+      (m['video'] ?? '').toString().trim(),
+      m['view360'] == true,
     );
   }
 }
@@ -1070,6 +1074,29 @@ class _ProductPageState extends State<ProductPage> {
               ),
           ]),
         ),
+        if (p.video.isNotEmpty || (p.view360 && imgs.length >= 3))
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(children: [
+              if (p.video.isNotEmpty)
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => launchUrl(Uri.parse(p.video), mode: LaunchMode.externalApplication),
+                    icon: const Icon(Icons.play_circle_outline),
+                    label: const Text('ভিডিও দেখুন'),
+                  ),
+                ),
+              if (p.video.isNotEmpty && p.view360 && imgs.length >= 3) const SizedBox(width: 10),
+              if (p.view360 && imgs.length >= 3)
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => View360Page(p, imgs))),
+                    icon: const Icon(Icons.threesixty),
+                    label: const Text('৩৬০° ভিউ'),
+                  ),
+                ),
+            ]),
+          ),
         const SizedBox(height: 16),
         Text(p.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
@@ -5178,6 +5205,42 @@ class _GalleryPostPageState extends State<GalleryPostPage> {
           child: busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Text('ছবি পাঠান'),
         ),
       ]),
+    );
+  }
+}
+
+
+/// ছবিগুলো আঙুল দিয়ে ডানে-বামে টেনে ঘুরিয়ে দেখার ৩৬০° ভিউ
+class View360Page extends StatefulWidget {
+  final Product p;
+  final List<String> imgs;
+  const View360Page(this.p, this.imgs, {super.key});
+  @override
+  State<View360Page> createState() => _View360PageState();
+}
+
+class _View360PageState extends State<View360Page> {
+  double pos = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.imgs.length;
+    final idx = ((pos.floor() % n) + n) % n;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.p.name)),
+      body: GestureDetector(
+        onHorizontalDragUpdate: (d) => setState(() => pos -= d.delta.dx / 25),
+        child: Container(
+          color: Colors.white,
+          child: Column(children: [
+            Expanded(child: picSrc(widget.imgs[idx], widget.p.emoji, 110, BoxFit.contain)),
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('👆 আঙুল দিয়ে ডানে-বামে টেনে ঘোরান', style: TextStyle(color: kMuted)),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }

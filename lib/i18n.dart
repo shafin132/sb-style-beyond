@@ -61,6 +61,9 @@ class Text extends StatelessWidget {
 }
 
 const _dict = <String, String>{
+  "ভিডিও দেখুন": "Watch video",
+  "৩৬০° ভিউ": "360° view",
+  "👆 আঙুল দিয়ে ডানে-বামে টেনে ঘোরান": "👆 Drag left or right to rotate",
   "⏳ প্রি-অর্ডার": "⏳ Pre-order",
   "⏳ প্রি-অর্ডার পণ্য": "⏳ Pre-order product",
   "এখন অর্ডার করলে পণ্য আসার পর আপনাকে পাঠানো হবে।": "If you order now, it will be shipped once the product arrives.",

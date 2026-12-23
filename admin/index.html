@@ -298,6 +298,8 @@ function editProd(id){
   +'<label style="margin-top:12px">সাইজ ও স্টক (টিক দিলে সংখ্যা দিন; কিছু না দিলে সীমাহীন)</label>'
   +'<div class="szgrid">'+SZ.map(function(z){var on=st[z]!==undefined;return '<div class="sz"><label><input type="checkbox" id="zc_'+z+'" style="width:auto" '+(on?"checked":"")+'> '+z+'</label><input id="zn_'+z+'" type="number" inputmode="numeric" min="0" placeholder="পিস" value="'+(on?esc(st[z]):"")+'"></div>'}).join("")+'</div>'
   +'<label>বিবরণ</label><textarea id="pd" rows="3">'+esc(p.desc)+'</textarea>'
+  +'<label>▶ ভিডিওর লিংক (ইউটিউব/ফেসবুক, ঐচ্ছিক)</label><input id="pvd" value="'+esc(p.video||"")+'" placeholder="https://youtube.com/...">'
+  +'<label><input id="p360" type="checkbox" style="width:auto" '+(p.view360?"checked":"")+'> 🔄 ৩৬০° ভিউ (ছবিগুলো ঘুরিয়ে তোলা ক্রমে দিন, কমপক্ষে ৩টি)</label>'
   +'<label><input id="ppo" type="checkbox" style="width:auto" '+(p.preorder?"checked":"")+'> ⏳ প্রি-অর্ডার পণ্য (স্টক না থাকলেও অর্ডার নেবে)</label><input id="ppn" value="'+esc(p.preorderNote||"")+'" placeholder="কবে আসবে? যেমন: ১৫ জানুয়ারি">'
   +'<label><input id="pa" type="checkbox" style="width:auto" '+(p.active===false?"":"checked")+'> অ্যাপে দেখান</label>'
   +'<div class="row" style="margin-top:14px"><button class="btn" onclick="saveProd(\''+(id||"")+'\')">সেভ</button><button class="btn sec" onclick="closeM()">বন্ধ</button></div>'
@@ -340,6 +342,8 @@ function saveProd(id){
   SZ.forEach(function(z){if($("zc_"+z).checked){var n=parseInt($("zn_"+z).value,10);if(isNaN(n)||n<0){bad=true}else stock[z]=n}});
   if(bad){toast("টিক দেওয়া সাইজের স্টক সংখ্যা দিন");return}
   var d={name:$("pn").value.trim(),cat:$("pc").value,price:parseInt($("pp").value,10)||0,emoji:$("pe").value||"👕",bg:$("pb").value,images:curImgs.slice(),image:curImgs[0]||"",colors:curCols.slice(),stock:stock,desc:$("pd").value.trim(),active:$("pa").checked};
+  var vd=$("pvd").value.trim();if(vd&&!/^https?:\/\//i.test(vd)){toast("ভিডিও লিংক https:// দিয়ে শুরু হতে হবে");return}
+  d.video=vd;d.view360=$("p360").checked;
   d.preorder=$("ppo").checked;d.preorderNote=$("ppn").value.trim();
   var cn=parseInt($("pcoin").value,10);if(cn>0)d.coins=cn;else if(id)d.coins=firebase.firestore.FieldValue.delete();
   var sp=parseInt($("psp").value,10),se=$("pse").value;
