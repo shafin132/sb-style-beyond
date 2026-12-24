@@ -61,6 +61,22 @@ class Text extends StatelessWidget {
 }
 
 const _dict = <String, String>{
+  "সার্ভিস": "Services",
+  "অ্যাড মানি": "Add Money",
+  "ক্যাশ আউট": "Cash Out",
+  "শপিং": "Shopping",
+  "কয়েন ও পয়েন্ট": "Coins & points",
+  "আউটফিট বানান": "Build outfit",
+  "কর্পোরেট অর্ডার": "Corporate order",
+  "অ্যাপ শেয়ার": "Share app",
+  "সাপোর্ট": "Support",
+  "কম দেখুন": "Show less",
+  "আরো দেখুন": "See more",
+  "ব্যালেন্স দেখুন": "View balance",
+  "কুইক ফিচারসমূহ": "Quick features",
+  "🧩 আউটফিট বানান": "🧩 Build outfit",
+  "🏢 কর্পোরেট অর্ডার": "🏢 Corporate order",
+  "ঠিকানা": "Address",
   "🏢 কর্পোরেট / বাল্ক অর্ডার": "🏢 Corporate / bulk order",
   "কর্পোরেট / বাল্ক অর্ডার": "Corporate / bulk order",
   "অনুরোধ পাঠাতে আগে প্রোফাইল থেকে লগইন করুন।": "Log in from Profile first to send a request.",

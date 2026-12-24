@@ -521,7 +521,7 @@ class Shell extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([tab, cart]),
       builder: (context, _) {
-        const pages = [HomePage(), CartPage(), ResellerPage(), RechargePage(), ProfilePage()];
+        const pages = [HomePage(), CartPage(), ResellerPage(), ServicesPage(), ProfilePage()];
         return Scaffold(
           body: SafeArea(child: pages[tab.value]),
           bottomNavigationBar: NavigationBar(
@@ -535,7 +535,7 @@ class Shell extends StatelessWidget {
                 label: tr('কার্ট'),
               ),
               NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront), label: tr('রিসেলার')),
-              NavigationDestination(icon: Icon(Icons.phone_android_outlined), selectedIcon: Icon(Icons.phone_android), label: tr('রিচার্জ')),
+              NavigationDestination(icon: Icon(Icons.grid_view_outlined), selectedIcon: Icon(Icons.grid_view_rounded), label: tr('সার্ভিস')),
               NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: tr('প্রোফাইল')),
             ],
           ),
@@ -744,7 +744,6 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
       const SliverToBoxAdapter(child: LiveStrip()),
-      const SliverToBoxAdapter(child: WalletPeek()),
       const SliverToBoxAdapter(child: BannerCarousel()),
       const SliverToBoxAdapter(child: BundleSection()),
       const SliverToBoxAdapter(child: OutfitEntry()),
@@ -5598,5 +5597,196 @@ class _CorporatePageState extends State<CorporatePage> {
         ],
       ]),
     );
+  }
+}
+
+
+// ---------- সার্ভিস হোম (ওয়ালেট, রিচার্জ ও অন্যান্য ফিচার) ----------
+class ServicesPage extends StatefulWidget {
+  const ServicesPage({super.key});
+  @override
+  State<ServicesPage> createState() => _ServicesPageState();
+}
+
+class _ServicesPageState extends State<ServicesPage> {
+  int? bal, coin;
+  bool busy = false, more = false;
+  Timer? timer;
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> peek() async {
+    if (busy) return;
+    if (bal != null) {
+      timer?.cancel();
+      setState(() {
+        bal = null;
+        coin = null;
+      });
+      return;
+    }
+    if (!auth.loggedIn) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => const AuthPage()));
+      return;
+    }
+    setState(() => busy = true);
+    int? v, c;
+    try {
+      final t = await auth.token();
+      if (t != null) {
+        final w = await Api.walletInfo(auth.uid, t);
+        v = w[0];
+        c = w[1];
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      bal = v;
+      coin = c;
+    });
+    if (v == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('তথ্য আনা যায়নি, ইন্টারনেট দেখে আবার চেষ্টা করুন')));
+      return;
+    }
+    timer?.cancel();
+    timer = Timer(const Duration(seconds: 8), () {
+      if (mounted) {
+        setState(() {
+          bal = null;
+          coin = null;
+        });
+      }
+    });
+  }
+
+  void open(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <List<Object>>[
+      ['সেন্ড মানি', Icons.send_rounded, const Color(0xFFD81B60), () => open(const WalletPage())],
+      ['মোবাইল রিচার্জ', Icons.phone_android, const Color(0xFF2E7D32), () => open(const RechargePage())],
+      ['অ্যাড মানি', Icons.add_card, const Color(0xFF1565C0), () => open(const WalletPage())],
+      ['ক্যাশ আউট', Icons.payments_outlined, const Color(0xFF00897B), () => open(const WalletPage())],
+      ['শপিং', Icons.shopping_bag_outlined, const Color(0xFFEF6C00), () => tab.value = 0],
+      ['আমার অর্ডার', Icons.inventory_2_outlined, const Color(0xFF6D4C41), () => open(const MyOrdersPage())],
+      ['কয়েন ও পয়েন্ট', Icons.stars_rounded, const Color(0xFFF9A825), () => open(const LoyaltyPage())],
+      ['রিসেলার', Icons.storefront_outlined, const Color(0xFF7B1FA2), () => tab.value = 2],
+      ['আউটফিট বানান', Icons.checkroom, const Color(0xFFAD1457), () => open(const OutfitPage())],
+      ['কর্পোরেট অর্ডার', Icons.business_center_outlined, const Color(0xFF455A64), () => open(const CorporatePage())],
+      ['পছন্দের তালিকা', Icons.favorite_border, const Color(0xFFE53935), () => open(const WishlistPage())],
+      ['ঠিকানা', Icons.place_outlined, const Color(0xFF0277BD), () => open(const AddressPage())],
+      ['নোটিফিকেশন', Icons.notifications_none, const Color(0xFFF57C00), () => open(const NotificationsPage())],
+      ['অ্যাপ শেয়ার', Icons.qr_code_2, const Color(0xFF37474F), () => open(const ShareAppPage())],
+      ['সাপোর্ট', Icons.support_agent, const Color(0xFF00838F), () => open(const SupportPage())],
+      ['প্রোফাইল', Icons.person_outline, const Color(0xFF5D4037), () => tab.value = 4],
+    ];
+    final shown = more ? items : items.take(8).toList();
+    return ListView(padding: EdgeInsets.zero, children: [
+      Container(
+        padding: const EdgeInsets.fromLTRB(18, 22, 18, 40),
+        decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1B1409), Color(0xFF5A4318)])),
+        child: Row(children: [
+          CircleAvatar(
+            radius: 28,
+            backgroundColor: kGold,
+            child: Text(auth.loggedIn && auth.name.isNotEmpty ? auth.name.characters.first.toUpperCase() : 'SB', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 22)),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(auth.loggedIn ? auth.name : 'অতিথি ব্যবহারকারী', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: peek,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Text('৳ ', style: TextStyle(color: kGold, fontWeight: FontWeight.bold, fontSize: 16)),
+                    if (busy)
+                      const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    else
+                      Flexible(
+                        child: Text(bal == null ? 'ব্যালেন্স দেখুন' : '${money(bal!)}  ·  🪙 ${bn(coin ?? 0)}',
+                            overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+      Transform.translate(
+        offset: const Offset(0, -24),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(8, 18, 8, 8),
+          decoration: const BoxDecoration(color: Color(0xFFF7F2EA), borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+          child: Column(children: [
+            GridView.count(
+              crossAxisCount: 4,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              childAspectRatio: 0.82,
+              children: [
+                for (final it in shown)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: it[3] as VoidCallback,
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Container(
+                        width: 58,
+                        height: 58,
+                        decoration: BoxDecoration(color: (it[2] as Color).withOpacity(0.12), shape: BoxShape.circle),
+                        child: Icon(it[1] as IconData, color: it[2] as Color, size: 28),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(it[0] as String, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, height: 1.2)),
+                    ]),
+                  ),
+              ],
+            ),
+            TextButton.icon(
+              onPressed: () => setState(() => more = !more),
+              icon: Icon(more ? Icons.expand_less : Icons.expand_more),
+              label: Text(more ? 'কম দেখুন' : 'আরো দেখুন'),
+            ),
+            const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: BannerCarousel()),
+            const SizedBox(height: 14),
+            Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.only(left: 10), child: const Text('কুইক ফিচারসমূহ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)))),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(children: [
+                for (final q in <List<Object>>[
+                  ['🧩 আউটফিট বানান', const OutfitPage()],
+                  ['🏢 কর্পোরেট অর্ডার', const CorporatePage()],
+                ])
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => open(q[1] as Widget),
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
+                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                        child: Text(q[0] as String, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+            const SizedBox(height: 20),
+          ]),
+        ),
+      ),
+    ]);
   }
 }
