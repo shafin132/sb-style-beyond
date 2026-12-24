@@ -1,0 +1,12 @@
+    match /corporate/{cid} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid','kind','org','person','phone','productId','productName','qty','note','status','quote','createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'নতুন'
+        && request.resource.data.qty is int
+        && request.resource.data.qty >= 5
+        && request.resource.data.org.size() <= 100
+        && request.resource.data.note.size() <= 400;
+      allow read: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
+      allow update, delete: if isAdmin();
+    }

@@ -645,6 +645,42 @@ class Api {
     return m;
   }
 
+  // ---- কর্পোরেট অর্ডার ----
+  static Future<void> addCorporate(Map<String, dynamic> data, String token) async {
+    final body = jsonEncode({'fields': data.map((k, v) => MapEntry(k, _encode(v)))});
+    final r = await http
+        .post(Uri.parse('$_base/corporate?key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('corporate ${r.statusCode}');
+  }
+
+  static Future<List<Map<String, dynamic>>> myCorporate(String uid, String token) async {
+    final body = jsonEncode({
+      'structuredQuery': {
+        'from': [
+          {'collectionId': 'corporate'}
+        ],
+        'where': {
+          'fieldFilter': {
+            'field': {'fieldPath': 'uid'},
+            'op': 'EQUAL',
+            'value': {'stringValue': uid}
+          }
+        },
+        'limit': 30
+      }
+    });
+    final r = await http
+        .post(Uri.parse('$_base:runQuery?key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('corporate ${r.statusCode}');
+    final l = (jsonDecode(r.body) as List).where((e) => e is Map && e['document'] != null).map((e) => _doc(e['document'])).toList();
+    l.sort((a, b) => ((b['createdAt'] ?? '') as String).compareTo((a['createdAt'] ?? '') as String));
+    return l;
+  }
+
   // ---- রিভিউ ----
   static Future<List<Map<String, dynamic>>> reviews(String pid) async {
     final body = jsonEncode({

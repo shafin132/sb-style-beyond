@@ -132,6 +132,7 @@ function listen(){
   unsubs.push(db.collection("wallets").limit(500).onSnapshot(function(s){S.wallets=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("withdrawals").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.wd=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("loyalty").onSnapshot(function(d){S.loy=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^ly/))render();else if(S.tab==="dash")render()},function(){}));
+  unsubs.push(db.collection("corporate").orderBy("createdAt","desc").limit(30).onSnapshot(function(s){S.corp=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash"&&!(document.activeElement.id||"").match(/^cq_/))render()},function(){}));
   unsubs.push(db.collection("returns").orderBy("createdAt","desc").limit(50).onSnapshot(function(s){S.returns=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("banner").onSnapshot(function(d){S.banner=d.exists?d.data():{};render()},err));
 }
@@ -195,7 +196,7 @@ function dash(){
   +'<div class="card"><b>অর্ডারের অবস্থা</b>'+STATUS.map(function(k){return '<div class="pr"><div class="i">'+k+'</div><b>'+bn(st[k]||0)+'</b></div>'}).join("")+'</div>'
   +'<div class="card"><b>রিসেলারদের পরিশোধ বাকি লাভ</b><div class="stat" style="margin-top:8px"><b>'+money(owed)+'</b></div></div>'
   +'<button class="btn sec" style="width:100%;margin-bottom:12px" onclick="exportCsv()">📥 এই সময়ের অর্ডার CSV ডাউনলোড</button>'
-  +walletCfgCard()+withdrawCard()+walletCard()+rechargeList()+partnerCard()+lowStockCard()+returnsCard()
+  +walletCfgCard()+withdrawCard()+walletCard()+rechargeList()+partnerCard()+lowStockCard()+corpCard()+returnsCard()
   +'<div class="card"><b>পণ্য: '+bn(S.products.length)+' টি</b> · <span class="mut">মোট অর্ডার '+bn(S.orders.length)+'</span></div>';
 }
 function exportCsv(){
@@ -425,6 +426,15 @@ function returnsCard(){
     +(done?'':'<div style="display:flex;flex-direction:column;gap:4px"><button class="btn sm" onclick="setRet(\''+x.id+'\',\'অনুমোদিত\')">অনুমোদন</button><button class="btn sec sm" onclick="setRet(\''+x.id+'\',\'সম্পন্ন\')">সম্পন্ন</button><button class="btn sec sm" onclick="setRet(\''+x.id+'\',\'বাতিল\')">বাতিল</button></div>')+'</div>'
   }).join(""):'<p class="mut" style="margin-top:6px">কোনো আবেদন নেই</p>')+'</div>';
 }
+function corpCard(){
+  var r=S.corp||[],n=r.filter(function(x){return x.status==="নতুন"}).length;
+  return '<div class="card"><b>🏢 কর্পোরেট / বাল্ক অনুরোধ'+(n?' ('+bn(n)+' নতুন)':'')+'</b>'+(r.length?r.slice(0,20).map(function(x){
+    return '<div style="border-top:1px solid #eadfc8;margin-top:10px;padding-top:10px"><b>'+esc(x.org||"")+'</b> · '+esc(x.kind||"")+' · '+bn(x.qty||0)+' পিস<br><small>'+esc(x.person||"")+' · <a href="tel:'+esc(x.phone||"")+'">'+esc(x.phone||"")+'</a>'+(x.productName?'<br>পণ্য: '+esc(x.productName):'')+(x.note?'<br>'+esc(x.note):'')+'<br>অবস্থা: <b>'+esc(x.status)+'</b></small>'
+    +'<textarea id="cq_'+x.id+'" rows="2" placeholder="ক্রেতাকে উত্তর/দাম লিখুন" style="width:100%;margin-top:6px">'+esc(x.quote||"")+'</textarea>'
+    +'<div class="row" style="margin-top:6px"><button class="btn sm" onclick="corpSet(\''+x.id+'\',\'দাম জানানো হয়েছে\')">উত্তর পাঠান</button><button class="btn sec sm" onclick="corpSet(\''+x.id+'\',\'সম্পন্ন\')">সম্পন্ন</button><button class="btn sec sm" onclick="corpSet(\''+x.id+'\',\'বাতিল\')">বাতিল</button></div></div>'
+  }).join(""):'<p class="mut" style="margin-top:6px">কোনো অনুরোধ নেই</p>')+'</div>';
+}
+function corpSet(id,st){var q=($("cq_"+id)||{}).value||"";db.collection("corporate").doc(id).update({status:st,quote:q.trim()}).then(function(){toast("আপডেট হয়েছে ✓")},err)}
 function setRet(id,st){db.collection("returns").doc(id).update({status:st}).then(function(){toast("আপডেট হয়েছে ✓")},err)}
 function loyaltyCard(){
   var l=S.loy||{};

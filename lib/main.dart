@@ -1978,6 +1978,7 @@ class ProfilePage extends StatelessWidget {
           ),
         for (final e in <List<Object>>[
           ['💰 আমার ওয়ালেট', const WalletPage()],
+          ['🏢 কর্পোরেট / বাল্ক অর্ডার', const CorporatePage()],
           ['📱 মোবাইল রিচার্জ', const RechargePage()],
           ['🎁 পয়েন্ট, রেফার ও জন্মদিন', const LoyaltyPage()],
           ['❤️ পছন্দের তালিকা', const WishlistPage()],
@@ -5420,6 +5421,181 @@ class _OutfitPageState extends State<OutfitPage> {
             ]),
           ),
         ),
+      ]),
+    );
+  }
+}
+
+
+// ---------- কর্পোরেট / বাল্ক অর্ডার ----------
+class CorporatePage extends StatefulWidget {
+  const CorporatePage({super.key});
+  @override
+  State<CorporatePage> createState() => _CorporatePageState();
+}
+
+class _CorporatePageState extends State<CorporatePage> {
+  final form = GlobalKey<FormState>();
+  final orgC = TextEditingController(), personC = TextEditingController(), phoneC = TextEditingController();
+  final qtyC = TextEditingController(), noteC = TextEditingController();
+  String kind = 'কোম্পানি/অফিস';
+  String? pid;
+  bool busy = false, loading = true;
+  String err = '';
+  List<Map<String, dynamic>> mine = [];
+
+  @override
+  void initState() {
+    super.initState();
+    personC.text = auth.name;
+    phoneC.text = auth.phone;
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final t = await auth.token();
+      if (t != null) mine = await Api.myCorporate(auth.uid, t);
+    } catch (_) {}
+    if (mounted) setState(() => loading = false);
+  }
+
+  Future<void> send() async {
+    if (!form.currentState!.validate()) return;
+    setState(() {
+      busy = true;
+      err = '';
+    });
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      final prod = store.items.where((x) => x.id == pid);
+      await Api.addCorporate({
+        'uid': auth.uid,
+        'kind': kind,
+        'org': orgC.text.trim(),
+        'person': personC.text.trim(),
+        'phone': phoneC.text.trim(),
+        'productId': pid ?? '',
+        'productName': prod.isEmpty ? '' : prod.first.name,
+        'qty': int.parse(qtyC.text.trim()),
+        'note': noteC.text.trim(),
+        'status': 'নতুন',
+        'quote': '',
+        'createdAt': DateTime.now(),
+      }, t);
+      Api.tg('🏢 নতুন কর্পোরেট/বাল্ক অর্ডারের অনুরোধ!\n${orgC.text.trim()} · ${qtyC.text.trim()} পিস\n📞 ${phoneC.text.trim()}');
+      orgC.clear();
+      qtyC.clear();
+      noteC.clear();
+      if (mounted) {
+        setState(() => busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('অনুরোধ পাঠানো হয়েছে ✓ আমরা দাম জানিয়ে যোগাযোগ করব')));
+      }
+      load();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          err = 'পাঠানো যায়নি, আবার চেষ্টা করুন';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!auth.loggedIn) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('কর্পোরেট / বাল্ক অর্ডার')),
+        body: const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('অনুরোধ পাঠাতে আগে প্রোফাইল থেকে লগইন করুন।', textAlign: TextAlign.center))),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('কর্পোরেট / বাল্ক অর্ডার')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: const Color(0xFFFFF4D6), borderRadius: BorderRadius.circular(14)),
+          child: const Text('অফিস, স্কুল, ক্লাব বা দোকানের জন্য বেশি পরিমাণে পোশাক দরকার? তথ্য দিন, আমরা বিশেষ দাম জানিয়ে যোগাযোগ করব।', style: TextStyle(height: 1.5)),
+        ),
+        const SizedBox(height: 14),
+        Form(
+          key: form,
+          child: Column(children: [
+            DropdownButtonFormField<String>(
+              value: kind,
+              decoration: InputDecoration(labelText: tr('কে অর্ডার করছেন?'), border: const OutlineInputBorder()),
+              items: [for (final k in ['কোম্পানি/অফিস', 'স্কুল/কলেজ', 'ক্লাব/সংগঠন', 'দোকান/রিসেলার', 'অন্যান্য']) DropdownMenuItem(value: k, child: Text(k))],
+              onChanged: (v) => setState(() => kind = v ?? kind),
+            ),
+            const SizedBox(height: 10),
+            TextFormField(controller: orgC, decoration: _deco('প্রতিষ্ঠানের নাম'), validator: (v) => (v ?? '').trim().length >= 2 ? null : tr('নাম দিন')),
+            const SizedBox(height: 10),
+            TextFormField(controller: personC, decoration: _deco('যোগাযোগকারীর নাম'), validator: (v) => (v ?? '').trim().length >= 2 ? null : tr('নাম দিন')),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: phoneC,
+              keyboardType: TextInputType.phone,
+              decoration: _deco('মোবাইল নম্বর (01XXXXXXXXX)'),
+              validator: (v) => RegExp(r'^01\d{9}$').hasMatch((v ?? '').trim()) ? null : tr('সঠিক মোবাইল নম্বর দিন'),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              value: pid,
+              isExpanded: true,
+              decoration: InputDecoration(labelText: tr('কোন পণ্য? (ঐচ্ছিক)'), border: const OutlineInputBorder()),
+              items: [for (final p in store.items) DropdownMenuItem(value: p.id, child: Text(p.name, overflow: TextOverflow.ellipsis))],
+              onChanged: (v) => setState(() => pid = v),
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: qtyC,
+              keyboardType: TextInputType.number,
+              decoration: _deco('মোট কত পিস লাগবে'),
+              validator: (v) {
+                final n = int.tryParse((v ?? '').trim());
+                return n != null && n >= 5 && n <= 100000 ? null : tr('কমপক্ষে ৫ পিস দিন');
+              },
+            ),
+            const SizedBox(height: 10),
+            TextFormField(controller: noteC, maxLines: 3, maxLength: 400, decoration: _deco('বিস্তারিত (সাইজ, রং, লোগো, কবে লাগবে...)')),
+            if (err.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(err, style: const TextStyle(color: Color(0xFFB3261E)))),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: busy ? null : send,
+                child: busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Text('অনুরোধ পাঠান'),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 20),
+        if (loading)
+          const Center(child: CircularProgressIndicator())
+        else if (mine.isNotEmpty) ...[
+          const Text('আমার অনুরোধ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 8),
+          for (final m in mine)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${m['org']} · ${bn(m['qty'] ?? 0)} পিস', style: const TextStyle(fontWeight: FontWeight.bold)),
+                if ('${m['productName'] ?? ''}'.isNotEmpty) Text('${m['productName']}', style: const TextStyle(color: kMuted)),
+                const SizedBox(height: 4),
+                Text('অবস্থা: ${m['status']}', style: const TextStyle(color: kGold, fontWeight: FontWeight.bold)),
+                if ('${m['quote'] ?? ''}'.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(top: 6),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: const Color(0xFFFFF4D6), borderRadius: BorderRadius.circular(10)),
+                    child: Text('💬 আমাদের উত্তর: ${m['quote']}', style: const TextStyle(height: 1.5)),
+                  ),
+              ]),
+            ),
+        ],
       ]),
     );
   }
