@@ -607,7 +607,7 @@ const _dict = <String, String>{
   "এই ব্যালেন্স SB Style Beyond-এ কেনাকাটায় খরচ করা যাবে, অথবা নিচের আবেদনে তুলে নেওয়া যাবে। অন্যকে পাঠানো যাবে না।": "This balance can be spent shopping at SB Style Beyond, or withdrawn via the request below. It cannot be sent to others.",
   "ব্যালেন্স থেকে বিকাশ/নগদে তুলতে পারবেন (সর্বনিম্ন ৳১০০)। আমরা যাচাই করে সাধারণত ২৪ ঘণ্টার মধ্যে পাঠাব।": "You can withdraw to bKash/Nagad from your balance (minimum ৳100). We verify and usually send within 24 hours.",
   "Submit করার সঙ্গে সঙ্গেই অ্যাকাউন্ট চালু হয়ে যায়। আমরা পরে পেমেন্ট মিলিয়ে দেখি, ভুল বা ভুয়া হলে বন্ধ করে দেওয়া হয়।": "Your account activates as soon as you submit. We verify the payment later, and close the account if it is wrong or fake.",
-  "ফোন নম্বরের অ্যাকাউন্টের পাসওয়ার্ড অ্যাপ থেকে রিসেট করা যায় না। প্রোফাইল → সাহায্য ও সাপোর্টে আমাদের জানান, আমরা অ্যাকাউন্ট ঠিক করে দেব।": "Passwords of phone-number accounts cannot be reset from the app. Tell us under Profile → Help & support and we will fix your account."
+  "ফোন নম্বরের অ্যাকাউন্টের পাসওয়ার্ড অ্যাপ থেকে রিসেট করা যায় না। প্রোফাইল → সাহায্য ও সাপোর্টে আমাদের জানান, আমরা অ্যাকাউন্ট ঠিক করে দেব।": "Passwords of phone-number accounts cannot be reset from the app. Tell us under Profile → Help & support and we will fix your account.",
   "টাকা তোলা": "Withdraw",
   "তোলার যোগ্য": "Available",
   "আটকে আছে": "On hold",
