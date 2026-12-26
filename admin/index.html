@@ -290,7 +290,7 @@ function editProd(id){
   +'<div class="row"><div><label>ইমোজি (ছবি না থাকলে)</label><input id="pe" value="'+esc(p.emoji)+'"></div><div><label>ব্যাকগ্রাউন্ড রং</label><input id="pb" type="color" value="'+esc(p.bg||"#fde8d7")+'" style="padding:3px;height:44px"></div></div>'
   +'<label>🪙 কয়েন (কিনলে প্রতি পিসে ক্রেতা যত কয়েন পাবে)</label><input id="pcoin" type="number" inputmode="numeric" value="'+esc(p.coins||"")+'" placeholder="ফাঁকা = কয়েন নেই">'
   +'<div class="row"><div><label>⚡ অফার দাম (৳) — ফ্ল্যাশ সেল</label><input id="psp" type="number" inputmode="numeric" value="'+esc(p.salePrice||"")+'" placeholder="ফাঁকা = অফার নেই"></div><div><label>অফার শেষ হবে</label><input id="pse" type="datetime-local" value="'+esc(p.saleEnd&&p.saleEnd.toDate?new Date(p.saleEnd.toDate().getTime()-p.saleEnd.toDate().getTimezoneOffset()*60000).toISOString().slice(0,16):"")+'"></div></div>'
-  +'<label>রিসেলার দাম (৳) — ফাঁকা রাখলে রিসেলারদের কাছে দেখাবে না</label><input id="pw" type="number" inputmode="numeric" value="'+(id&&S.wholesale[id]!==undefined?esc(S.wholesale[id]):"")+'">'
+  +'<label>রিসেলার দাম (৳) — ফাঁকা রাখলে রিসেলারদের কাছে দেখাবে না</label><input id="pwh" type="number" inputmode="numeric" value="'+(id&&S.wholesale[id]!==undefined?esc(S.wholesale[id]):"")+'">'
   +'<label>পণ্যের ছবি (সর্বোচ্চ ১০টি, প্রথমটি মূল ছবি)</label>'
   +'<div id="pv" class="pvrow"></div>'
   +'<input id="pf" type="file" accept="image/*" multiple style="display:none" onchange="pickImg(this)">'
@@ -355,7 +355,7 @@ function saveProd(id){
   else if(id){d.salePrice=firebase.firestore.FieldValue.delete();d.saleEnd=firebase.firestore.FieldValue.delete()}
   if(!d.name||d.price<=0){toast("নাম ও সঠিক দাম দিন");return}
   if(JSON.stringify(d.images).length>900000){toast("ছবিগুলো বেশি বড়, কম ছবি দিন");return}
-  var wp=parseInt($("pw").value,10),dr=id?db.collection("products").doc(id):db.collection("products").doc();
+  var wp=parseInt($("pwh").value,10),dr=id?db.collection("products").doc(id):db.collection("products").doc();
   var op=id?dr.update(d):dr.set(Object.assign(d,{createdAt:firebase.firestore.FieldValue.serverTimestamp()}));
   op.then(function(){return wp>0?db.collection("wholesale").doc(dr.id).set({price:wp}):db.collection("wholesale").doc(dr.id).delete()}).then(function(){toast("সেভ হয়েছে ✓");closeM()},err);
 }
