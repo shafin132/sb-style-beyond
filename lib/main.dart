@@ -3129,15 +3129,288 @@ class ResellerHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Column(children: [
-        const TabBar(tabs: [Tab(text: 'পণ্য'), Tab(text: 'আমার বিক্রি')]),
+        const TabBar(tabs: [Tab(text: 'পণ্য'), Tab(text: 'আমার বিক্রি'), Tab(text: 'টাকা তোলা')]),
         Expanded(
           child: TabBarView(children: [
             ResellerProducts(wholesale),
             const ResellerOrders(),
+            const ResellerWithdraw(),
           ]),
         ),
+      ]),
+    );
+  }
+}
+
+/// রিসেলারের লাভের হিসাব: আয় − আগের পরিশোধ − পরিশোধিত তোলা − আটকে থাকা তোলা
+Map<String, int> resellerBalance(List<Map<String, dynamic>> orders, List<Map<String, dynamic>> wds) {
+  int earned = 0, legacyPaid = 0, wdPaid = 0, reserved = 0;
+  for (final o in orders) {
+    if (o['reseller'] == null || o['status'] != 'ডেলিভারড') continue;
+    final pr = ((o['profit'] ?? 0) as num).toInt();
+    earned += pr;
+    if (o['profitPaid'] == true) legacyPaid += pr;
+  }
+  for (final w in wds) {
+    final a = ((w['amount'] ?? 0) as num).toInt();
+    final st = w['status'];
+    if (st == 'paid') {
+      wdPaid += a;
+    } else if (st == 'pending' || st == 'approved' || st == 'processing') {
+      reserved += a;
+    }
+  }
+  final avail = earned - legacyPaid - wdPaid - reserved;
+  return {'earned': earned, 'paid': legacyPaid + wdPaid, 'reserved': reserved, 'available': avail < 0 ? 0 : avail};
+}
+
+const _wdLabels = {
+  'pending': 'অপেক্ষমাণ',
+  'approved': 'অনুমোদিত',
+  'processing': 'প্রসেসিং',
+  'paid': 'পরিশোধিত',
+  'rejected': 'বাতিল (অ্যাডমিন)',
+  'cancelled': 'বাতিল (আপনি)',
+};
+
+class ResellerWithdraw extends StatefulWidget {
+  const ResellerWithdraw({super.key});
+  @override
+  State<ResellerWithdraw> createState() => _ResellerWithdrawState();
+}
+
+class _ResellerWithdrawState extends State<ResellerWithdraw> {
+  List<Map<String, dynamic>> orders = [], wds = [];
+  bool loaded = false, failed = false, sending = false;
+  String method = 'bKash', error = '';
+  final amtC = TextEditingController(), accC = TextEditingController();
+  final form = GlobalKey<FormState>();
+
+  @override
+  void initState() {
+    super.initState();
+    accC.text = auth.phone;
+    load();
+  }
+
+  @override
+  void dispose() {
+    amtC.dispose();
+    accC.dispose();
+    super.dispose();
+  }
+
+  Future<void> load() async {
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      orders = await Api.myOrders(auth.uid, t);
+      wds = await Api.myResellerWds(auth.uid, t);
+      failed = false;
+    } catch (_) {
+      failed = true;
+    }
+    if (mounted) setState(() => loaded = true);
+  }
+
+  Future<void> submit() async {
+    if (sending || !form.currentState!.validate()) return;
+    final amt = int.parse(amtC.text.trim());
+    final acc = accC.text.trim();
+    setState(() {
+      sending = true;
+      error = '';
+    });
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      // পাঠানোর ঠিক আগে নতুন করে হিসাব — যাতে একই টাকা দুইবার না যায়
+      orders = await Api.myOrders(auth.uid, t);
+      wds = await Api.myResellerWds(auth.uid, t);
+      final b = resellerBalance(orders, wds);
+      if (amt > b['available']!) {
+        setState(() => error = 'তোলার যোগ্য ব্যালেন্স এখন ${money(b['available']!)}');
+        return;
+      }
+      final dup = wds.any((w) =>
+          w['status'] == 'pending' && w['amount'] == amt && w['account'] == acc && DateTime.now().difference(DateTime.tryParse('${w['createdAt']}') ?? DateTime(2000)).inMinutes < 5);
+      if (dup) {
+        setState(() => error = 'একই রিকোয়েস্ট আগেই দেওয়া হয়েছে');
+        return;
+      }
+      if (!mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('নিশ্চিত করুন'),
+          content: Text('${money(amt)} টাকা $method: $acc নম্বরে/অ্যাকাউন্টে তোলার রিকোয়েস্ট দেবেন? রিকোয়েস্ট দিলে এই টাকা আটকে থাকবে।'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('না')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('হ্যাঁ, দিন')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      await Api.addResellerWd({
+        'uid': auth.uid,
+        'name': auth.name,
+        'phone': auth.phone,
+        'amount': amt,
+        'method': method,
+        'account': acc,
+        'status': 'pending',
+        'createdAt': DateTime.now(),
+      }, auth.uid, t);
+      amtC.clear();
+      await load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('রিকোয়েস্ট পাঠানো হয়েছে ✓')));
+    } catch (_) {
+      if (mounted) setState(() => error = 'রিকোয়েস্ট যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।');
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> cancel(Map<String, dynamic> w) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('রিকোয়েস্ট বাতিল করবেন?'),
+        content: const Text('বাতিল করলে টাকা আবার আপনার তোলার যোগ্য ব্যালেন্সে ফিরে আসবে।'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('না')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('বাতিল করুন')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final t = await auth.token();
+      if (t == null) throw Exception('login');
+      await Api.cancelResellerWd('${w['id']}', auth.uid, ((w['amount'] ?? 0) as num).toInt(), t);
+      await load();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('বাতিল হয়নি। আবার চেষ্টা করুন।')));
+    }
+  }
+
+  Widget _stat(String label, String value, {Color color = kGold}) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(color: kMuted, fontSize: 13)),
+          const SizedBox(height: 4),
+          Text(value, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 19, color: color)),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!loaded) return const Center(child: CircularProgressIndicator());
+    if (failed && wds.isEmpty && orders.isEmpty) {
+      return Center(
+          child: TextButton(
+              onPressed: () {
+                setState(() => loaded = false);
+                load();
+              },
+              child: const Text('আবার চেষ্টা করুন')));
+    }
+    final b = resellerBalance(orders, wds);
+    return RefreshIndicator(
+      onRefresh: load,
+      child: ListView(padding: const EdgeInsets.all(16), children: [
+        Row(children: [
+          Expanded(child: _stat('তোলার যোগ্য', money(b['available']!), color: Colors.green.shade700)),
+          const SizedBox(width: 10),
+          Expanded(child: _stat('আটকে আছে', money(b['reserved']!))),
+        ]),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: _stat('মোট পরিশোধ পেয়েছেন', money(b['paid']!))),
+          const SizedBox(width: 10),
+          Expanded(child: _stat('মোট অর্জিত লাভ', money(b['earned']!))),
+        ]),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+          child: Form(
+            key: form,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('💰 টাকা তোলার রিকোয়েস্ট', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 4),
+              const Text('সর্বনিম্ন ৳১০০। আমরা যাচাই করে আপনার দেওয়া নম্বরে/অ্যাকাউন্টে টাকা পাঠাব।', style: TextStyle(color: kMuted, fontSize: 12.5, height: 1.5)),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: amtC,
+                decoration: _deco('কত টাকা (সর্বনিম্ন ৳১০০)'),
+                keyboardType: TextInputType.number,
+                validator: (v) {
+                  final n = int.tryParse((v ?? '').trim());
+                  if (n == null || n < 100) return tr('সর্বনিম্ন ১০০ টাকা দিন');
+                  return null;
+                },
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                value: method,
+                decoration: _deco('মাধ্যম'),
+                items: const [
+                  DropdownMenuItem(value: 'bKash', child: Text('bKash')),
+                  DropdownMenuItem(value: 'Nagad', child: Text('Nagad')),
+                  DropdownMenuItem(value: 'Bank', child: Text('Bank Transfer')),
+                ],
+                onChanged: (v) => setState(() => method = v ?? 'bKash'),
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: accC,
+                decoration: _deco(method == 'Bank' ? 'ব্যাংকের নাম, অ্যাকাউন্ট নম্বর ও নাম' : 'বিকাশ/নগদ নম্বর'),
+                keyboardType: method == 'Bank' ? TextInputType.text : TextInputType.phone,
+                maxLines: method == 'Bank' ? 3 : 1,
+                validator: (v) {
+                  final x = (v ?? '').trim();
+                  if (method == 'Bank') return x.length >= 8 && x.length <= 200 ? null : tr('ব্যাংকের বিস্তারিত দিন');
+                  return RegExp(r'^01\d{9}$').hasMatch(x) ? null : tr('১১ ডিজিটের সঠিক নম্বর দিন');
+                },
+              ),
+              if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error, style: const TextStyle(color: Color(0xFFB3261E)))),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: sending ? null : submit,
+                child: sending
+                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                    : const Text('রিকোয়েস্ট পাঠান'),
+              ),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text('তোলার ইতিহাস', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 8),
+        if (wds.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Center(child: Text('এখনও কোনো রিকোয়েস্ট নেই', style: TextStyle(color: kMuted)))),
+        for (final w in wds)
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Text(money(((w['amount'] ?? 0) as num).toInt()), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                Text(_wdLabels['${w['status']}'] ?? '${w['status']}',
+                    style: TextStyle(fontWeight: FontWeight.bold, color: w['status'] == 'paid' ? Colors.green : (w['status'] == 'rejected' || w['status'] == 'cancelled') ? Colors.red : kGold)),
+              ]),
+              const SizedBox(height: 4),
+              Text('${w['method']}: ${w['account']}', style: const TextStyle(color: kMuted, fontSize: 13)),
+              if (w['trxId'] != null && '${w['trxId']}'.isNotEmpty) Text('ট্রানজেকশন আইডি: ${w['trxId']}', style: const TextStyle(fontSize: 13)),
+              if (w['note'] != null && '${w['note']}'.isNotEmpty) Text('অ্যাডমিনের নোট: ${w['note']}', style: const TextStyle(fontSize: 13, color: kMuted)),
+              if (w['status'] == 'pending')
+                Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => cancel(w), child: const Text('বাতিল করুন'))),
+            ]),
+          ),
       ]),
     );
   }
@@ -4218,7 +4491,7 @@ class _WalletPageState extends State<WalletPage> {
   final wdForm = GlobalKey<FormState>();
   String wdMethod = 'bKash';
   String pid = '';
-  bool wdOn = false, trSending = false;
+  bool wdOn = false, trSending = false, trOn = true;
   String trError = '';
   List<Map<String, dynamic>> trs = [];
   final trIdC = TextEditingController();
@@ -4256,7 +4529,9 @@ class _WalletPageState extends State<WalletPage> {
         wds = await Api.myWithdrawals(auth.uid, t);
         pid = (await Api.ensurePid(auth.uid, auth.name, t)) ?? pid;
         trs = await Api.myTransfers(auth.uid, t);
-        wdOn = (await Api.walletCfg())?['withdrawOn'] == true;
+        final wc = await Api.walletCfg();
+        wdOn = wc?['withdrawOn'] == true;
+        trOn = wc?['transferOn'] != false;
       }
     } catch (_) {}
     if (mounted) setState(() {});
@@ -4477,6 +4752,7 @@ class _WalletPageState extends State<WalletPage> {
                         ),
                       ]),
                     ),
+                    if (trOn) ...[
                     const SizedBox(height: 14),
                     Container(
                       padding: const EdgeInsets.all(14),
@@ -4516,6 +4792,7 @@ class _WalletPageState extends State<WalletPage> {
                         ]),
                       ),
                     ),
+                    ],
                     if (trs.isNotEmpty) ...[
                       const SizedBox(height: 14),
                       const Text('পাঠানো ও পাওয়া', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),

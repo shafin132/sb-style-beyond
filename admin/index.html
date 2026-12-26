@@ -118,6 +118,8 @@ function listen(){
   unsubs.push(db.collection("settings").doc("banners").onSnapshot(function(d){S.slides=d.exists?(d.data().slides||[]):[];curSlides=S.slides.map(function(s){return Object.assign({},s)});render()},err));
   unsubs.push(db.collection("settings").doc("telegram").onSnapshot(function(d){S.tg=d.exists?d.data():{};if(S.tab==="promo"&&!document.activeElement.id.match(/^tg/))render()},function(){}));
   unsubs.push(db.collection("reviews").orderBy("createdAt","desc").limit(30).onSnapshot(function(s){S.reviews=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="promo")render()},function(){}));
+  unsubs.push(db.collection("resellerWithdrawals").orderBy("createdAt","desc").limit(300).onSnapshot(function(q){S.rwd=q.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
+  unsubs.push(db.collection("wdAudit").orderBy("at","desc").limit(500).onSnapshot(function(q){S.rwa=q.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("wallet").onSnapshot(function(d){S.wcfg=d.exists?d.data():{};if(S.tab==="dash")render()},function(){}));
   unsubs.push(db.collection("settings").doc("live").onSnapshot(function(d){S.live=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^lv/))render()},function(){}));
   unsubs.push(db.collection("settings").doc("recharge").onSnapshot(function(d){S.rcfg=d.exists?d.data():{};if(S.tab==="promo"&&!(document.activeElement.id||"").match(/^rc/))render()},function(){}));
@@ -196,7 +198,7 @@ function dash(){
   +'<div class="card"><b>অর্ডারের অবস্থা</b>'+STATUS.map(function(k){return '<div class="pr"><div class="i">'+k+'</div><b>'+bn(st[k]||0)+'</b></div>'}).join("")+'</div>'
   +'<div class="card"><b>রিসেলারদের পরিশোধ বাকি লাভ</b><div class="stat" style="margin-top:8px"><b>'+money(owed)+'</b></div></div>'
   +'<button class="btn sec" style="width:100%;margin-bottom:12px" onclick="exportCsv()">📥 এই সময়ের অর্ডার CSV ডাউনলোড</button>'
-  +walletCfgCard()+withdrawCard()+walletCard()+rechargeList()+partnerCard()+lowStockCard()+corpCard()+returnsCard()
+  +walletCfgCard()+rwdCard()+withdrawCard()+walletCard()+rechargeList()+partnerCard()+lowStockCard()+corpCard()+returnsCard()
   +'<div class="card"><b>পণ্য: '+bn(S.products.length)+' টি</b> · <span class="mut">মোট অর্ডার '+bn(S.orders.length)+'</span></div>';
 }
 function exportCsv(){
@@ -226,7 +228,7 @@ function openOrder(id){
   +'<p style="margin-top:8px"><b>'+esc(c.name)+'</b><br><a href="tel:'+esc(c.phone)+'">'+esc(c.phone)+'</a><br>'+esc(c.address)+(c.source?'<br>📌 উৎস: '+esc(c.source):'')+(c.birthday?'<br>🎂 জন্মদিন: '+bn(parseInt(String(c.birthday).slice(3),10))+'/'+bn(parseInt(String(c.birthday).slice(0,2),10)):'')+'</p>'
   +'<div style="margin:10px 0;font-size:14px">'+(o.items||[]).map(function(i){return esc(i.name)+(i.preorder?' <b style="color:var(--acc)">⏳প্রি-অর্ডার</b>':'')+' ('+esc(i.size)+', '+esc(i.color)+') × '+bn(i.qty)+' = '+money(i.price*i.qty)}).join("<br>")+'</div>'
   +(o.walletUsed?'<div class="card" style="margin:10px 0;background:#eaf6ea"><b>💰 ওয়ালেট থেকে কাটা: '+money(o.walletUsed)+'</b><br>'+(o.total-o.walletUsed>0?'বাকি '+money(o.total-o.walletUsed)+' ক্রেতার কাছ থেকে নিতে হবে':'পুরো টাকা পরিশোধিত')+'<br>'+(o.walletRefunded?'<span class="mut">↩️ ফেরত দেওয়া হয়েছে</span>':'<button class="btn sec sm" style="margin-top:6px" onclick="refundWallet(\''+id+'\')">অর্ডার বাতিল হলে ওয়ালেটে ফেরত দিন</button>')+'</div>':'')
-  +(o.trxId?'<div class="card" style="margin:10px 0;background:#fbf5e9"><b>'+esc(o.payment)+' পেমেন্ট</b><br>TrxID: <b>'+esc(o.trxId)+'</b><br>প্রেরকের নম্বর: '+esc(o.payPhone||"-")+'<br>'+(o.paid?'<span style="color:green">✅ যাচাই হয়েছে</span>':'<button class="btn sm" style="margin-top:6px" onclick="markPaid(\''+id+'\',true)">পেমেন্ট এসেছে — যাচাই করুন</button>')+'</div>':'')+(o.reseller?'<div class="card" style="margin:10px 0;background:#eef6ee"><b>🛍️ রিসেলারের অর্ডার</b><br>'+esc(o.reseller.name)+' · <a href="tel:'+esc(o.reseller.phone)+'">'+esc(o.reseller.phone)+'</a><br>রিসেলার দাম মোট: '+money(o.wholesaleTotal||0)+' · রিসেলারের লাভ: <b>'+money(o.profit||0)+'</b><br>'+(o.status==="ডেলিভারড"?(o.profitPaid?'<span style="color:green">✅ লাভ পরিশোধ হয়েছে</span>':'<button class="btn sm" style="margin-top:6px" onclick="markProfitPaid(\''+id+'\',true)">লাভ পরিশোধ করেছি</button>'):'<span class="mut">ডেলিভারড হলে লাভ পরিশোধযোগ্য</span>')+'</div>':'')+'<div class="mut">সাবটোটাল '+money(o.subtotal||0)+' · ডেলিভারি '+money(o.delivery||0)+(o.discount?' · ছাড় −'+money(o.discount):'')+'</div><b>মোট '+money(o.total||0)+'</b> ('+esc(o.payment)+')'
+  +(o.trxId?'<div class="card" style="margin:10px 0;background:#fbf5e9"><b>'+esc(o.payment)+' পেমেন্ট</b><br>TrxID: <b>'+esc(o.trxId)+'</b><br>প্রেরকের নম্বর: '+esc(o.payPhone||"-")+'<br>'+(o.paid?'<span style="color:green">✅ যাচাই হয়েছে</span>':'<button class="btn sm" style="margin-top:6px" onclick="markPaid(\''+id+'\',true)">পেমেন্ট এসেছে — যাচাই করুন</button>')+'</div>':'')+(o.reseller?'<div class="card" style="margin:10px 0;background:#eef6ee"><b>🛍️ রিসেলারের অর্ডার</b><br>'+esc(o.reseller.name)+' · <a href="tel:'+esc(o.reseller.phone)+'">'+esc(o.reseller.phone)+'</a><br>রিসেলার দাম মোট: '+money(o.wholesaleTotal||0)+' · রিসেলারের লাভ: <b>'+money(o.profit||0)+'</b><br>'+(o.status==="ডেলিভারড"?(o.profitPaid?'<span style="color:green">✅ লাভ পরিশোধ হয়েছে</span>':((S.rwd||[]).some(function(w){return w.uid===o.reseller.uid})?'<span class="mut">এই রিসেলার নতুন "টাকা তোলা" সিস্টেমে আছে — লাভ ড্যাশবোর্ডের রিসেলার টাকা তোলা থেকে পরিশোধ হবে</span>':'<button class="btn sm" style="margin-top:6px" onclick="markProfitPaid(\''+id+'\',true)">লাভ পরিশোধ করেছি</button>')):'<span class="mut">ডেলিভারড হলে লাভ পরিশোধযোগ্য</span>')+'</div>':'')+'<div class="mut">সাবটোটাল '+money(o.subtotal||0)+' · ডেলিভারি '+money(o.delivery||0)+(o.discount?' · ছাড় −'+money(o.discount):'')+'</div><b>মোট '+money(o.total||0)+'</b> ('+esc(o.payment)+')'
   +'<label>কুরিয়ার</label><select id="cour"><option value="">— বাছুন —</option>'+COURIERS.map(function(s){return '<option'+(s===o.courier?" selected":"")+'>'+s+'</option>'}).join("")+'</select><label>ট্র্যাকিং / কনসাইনমেন্ট নম্বর (ক্রেতা অ্যাপে দেখবে)</label><input id="trk" value="'+esc(o.trackingId||"")+'">'
   +'<label>স্ট্যাটাস বদলান</label><select id="st">'+STATUS.map(function(s){return '<option'+(s===o.status?" selected":"")+'>'+s+'</option>'}).join("")+'</select>'
   +'<div class="row" style="margin-top:14px"><button class="btn" onclick="setStatus(\''+id+'\')">সেভ</button><button class="btn sec" onclick="closeM()">বন্ধ</button></div><button class="btn sec" style="width:100%;margin-top:10px" onclick="printSlip(\''+id+'\')">🖨️ ডেলিভারি স্লিপ প্রিন্ট</button>');
@@ -463,12 +465,72 @@ function partnerCard(){
     var sales=os.reduce(function(x,o){return x+Math.max(0,(o.total||0)-(o.delivery||0))},0);
     return '<div class="pr"><div class="i"><b>'+esc(c.owner)+'</b> · '+esc(c.code)+'<small>'+bn(os.length)+' অর্ডার · বিক্রি '+money(sales)+'</small></div><b>'+money(Math.round(sales*(c.commission||0)/100))+'</b></div>'}).join("")+'</div>';
 }
+// ---------- রিসেলার টাকা তোলা ----------
+var RWD_L={pending:"অপেক্ষমাণ",approved:"অনুমোদিত",processing:"প্রসেসিং",paid:"পরিশোধিত",rejected:"বাতিল"};
+function resBal(uid,skipId){
+  var earned=0,legacy=0,wp=0,rv=0;
+  S.orders.forEach(function(o){if(o.reseller&&o.reseller.uid===uid&&o.status==="ডেলিভারড"){var p=o.profit||0;earned+=p;if(o.profitPaid)legacy+=p}});
+  (S.rwd||[]).forEach(function(w){if(w.uid!==uid||w.id===skipId)return;if(w.status==="paid")wp+=w.amount;else if(w.status==="pending"||w.status==="approved"||w.status==="processing")rv+=w.amount});
+  return {earned:earned,paid:legacy+wp,reserved:rv,avail:Math.max(0,earned-legacy-wp-rv)};
+}
+function rwdCard(){
+  var l=S.rwd||[],tab=S.rwdTab||"pending";
+  var cnt=function(k){return l.filter(function(x){return x.status===k}).length};
+  var tabs=["pending","approved","processing","paid","rejected"].map(function(k){var n=cnt(k);return '<button class="btn '+(tab===k?'':'sec ')+'sm" style="margin:2px" onclick="rwdTab(\''+k+'\')">'+RWD_L[k]+(n?' ('+bn(n)+')':'')+'</button>'}).join("");
+  var items=l.filter(function(x){return x.status===tab||(tab==="rejected"&&x.status==="cancelled")});
+  return '<div class="card"><b>🛍️ রিসেলার টাকা তোলা'+(cnt("pending")?' ('+bn(cnt("pending"))+' নতুন)':'')+'</b><p class="mut" style="margin:4px 0">টাকা নিজের বিকাশ/নগদ/ব্যাংক থেকে হাতে পাঠান, তারপর এখানে ট্রানজেকশন আইডি দিয়ে "পরিশোধিত" করুন। অটো পেমেন্ট বন্ধ।</p><div style="margin:6px 0">'+tabs+'</div>'
+  +(items.length?items.slice(0,40).map(rwdItem).join(""):'<p class="mut">কোনো রিকোয়েস্ট নেই</p>')+'</div>';
+}
+function rwdTab(k){S.rwdTab=k;render()}
+function rwdItem(x){
+  var b=resBal(x.uid,x.id),st=x.status,acts="";
+  if(st==="pending")acts='<button class="btn sm" onclick="rwdAct(\''+x.id+'\',\'approved\')">অনুমোদন</button><button class="btn red sm" onclick="rwdAct(\''+x.id+'\',\'rejected\')">বাতিল</button>';
+  else if(st==="approved")acts='<button class="btn sm" onclick="rwdAct(\''+x.id+'\',\'processing\')">প্রসেসিং শুরু</button><button class="btn red sm" onclick="rwdAct(\''+x.id+'\',\'rejected\')">বাতিল</button>';
+  else if(st==="processing")acts='<button class="btn sm" onclick="rwdAct(\''+x.id+'\',\'paid\')">পরিশোধিত ✓</button><button class="btn red sm" onclick="rwdAct(\''+x.id+'\',\'rejected\')">বাতিল</button>';
+  var open=(S.rwdOpen||{})[x.id],aud=(S.rwa||[]).filter(function(a){return a.wd===x.id}).reverse();
+  var warn=(st==="pending"||st==="approved"||st==="processing")&&b.earned-b.paid-b.reserved<x.amount?'<br><b style="color:var(--red)">⚠️ লাভের হিসাবে এই পরিমাণ নেই! যাচাই করুন।</b>':'';
+  return '<div class="pr" style="align-items:flex-start;flex-wrap:wrap"><div class="i" style="min-width:60%"><b>'+esc(x.name||"")+'</b> · <b style="color:var(--acc)">'+money(x.amount||0)+'</b> · '+(RWD_L[st]||esc(st))+(st==="cancelled"?" (রিসেলার নিজে)":"")
+  +'<small><a href="tel:'+esc(x.phone||"")+'">'+esc(x.phone||"")+'</a><br>'+esc(x.method)+': <b>'+esc(x.account)+'</b><br>অর্জিত '+money(b.earned)+' · পরিশোধ '+money(b.paid)+' · আটকে (অন্যগুলো) '+money(b.reserved)+warn
+  +(x.trxId?'<br>TrxID: <b>'+esc(x.trxId)+'</b>':'')+(x.proofNote?'<br>প্রমাণ: '+esc(x.proofNote):'')+(x.note?'<br>নোট: '+esc(x.note):'')+'</small></div>'
+  +(acts?'<div style="display:flex;flex-direction:column;gap:4px">'+acts+'</div>':'')
+  +'<div style="width:100%"><a href="#" onclick="rwdAud(\''+x.id+'\');return false" style="font-size:12px">'+(open?'▼':'▶')+' ইতিহাস ('+bn(aud.length)+')</a>'
+  +(open?aud.map(function(a){var d=a.at&&a.at.toDate?fmt(a.at.toDate()):"";return '<div class="mut" style="font-size:12px;margin-top:3px">'+d+' · '+esc(a.action)+' · '+esc(a.actorName||a.actor||"")+(a.note?' · '+esc(a.note):'')+'</div>'}).join(""):'')+'</div></div>';
+}
+function rwdAud(id){S.rwdOpen=S.rwdOpen||{};S.rwdOpen[id]=!S.rwdOpen[id];render()}
+function rwdAct(id,to){
+  var x=(S.rwd||[]).filter(function(y){return y.id===id})[0];if(!x)return;
+  var ok={pending:["approved","rejected"],approved:["processing","rejected"],processing:["paid","rejected"]};
+  if(!ok[x.status]||ok[x.status].indexOf(to)<0){toast("এই ধাপে এটা করা যাবে না");return}
+  var up={status:to,updatedAt:firebase.firestore.FieldValue.serverTimestamp(),by:auth.currentUser.email},note="";
+  if(to==="approved"){
+    var b=resBal(x.uid,id);if(b.earned-b.paid-b.reserved<x.amount){alert("রিসেলারের লাভের হিসাবে এই পরিমাণ নেই। অনুমোদন করা যাবে না।");return}
+    if(!confirm(x.name+" এর "+money(x.amount)+" তোলার রিকোয়েস্ট অনুমোদন করবেন?"))return;
+  }else if(to==="processing"){
+    if(!confirm("প্রসেসিং শুরু করবেন? (আপনি এখন "+x.method+" এ টাকা পাঠাবেন)"))return;
+  }else if(to==="paid"){
+    var t=prompt(x.method+" এ "+x.account+" নম্বরে/অ্যাকাউন্টে "+x.amount+" টাকা পাঠিয়েছেন। ট্রানজেকশন আইডি লিখুন:");
+    if(t===null)return;t=t.trim();if(t.length<4||t.length>60){alert("সঠিক ট্রানজেকশন আইডি দিন (৪–৬০ অক্ষর)");return}
+    var pf=prompt("পেমেন্ট প্রমাণ (স্ক্রিনশটের লিংক বা নোট, ঐচ্ছিক):")||"";
+    if((S.rwd||[]).some(function(w){return w.id!==id&&w.status==="paid"&&w.trxId===t})){alert("এই ট্রানজেকশন আইডি আগেই অন্য রিকোয়েস্টে ব্যবহার হয়েছে।");return}
+    up.trxId=t;up.proofNote=pf.trim().slice(0,300);up.paidAt=firebase.firestore.FieldValue.serverTimestamp();note="TrxID "+t;
+  }else if(to==="rejected"){
+    var r=prompt("বাতিলের কারণ (রিসেলার দেখতে পাবে):");if(r===null)return;
+    up.note=(r||"").trim().slice(0,200);note=up.note;
+    if(!confirm("বাতিল করলে টাকা রিসেলারের ব্যালেন্সে ফিরে যাবে। নিশ্চিত?"))return;
+  }
+  var bt=db.batch();
+  bt.update(db.collection("resellerWithdrawals").doc(id),up);
+  bt.set(db.collection("wdAudit").doc(),{wd:id,uid:x.uid,actor:auth.currentUser.uid,actorName:auth.currentUser.email,action:to,amount:x.amount,note:note,at:firebase.firestore.FieldValue.serverTimestamp()});
+  bt.commit().then(function(){toast("হয়েছে ✓")},err);
+}
 // ---------- লাইভ ----------
 function walletCfgCard(){
-  var c=S.wcfg||{};
-  return '<div class="card"><b>💰 ওয়ালেট সেটিং</b><p class="mut" style="margin:4px 0 8px">টাকা তোলা (বিকাশ/নগদে) এখন: '+(c.withdrawOn?'<b style="color:var(--red)">চালু</b>':'<b>বন্ধ</b>')+'. ক্রেতারা আইডি দিয়ে নিজেদের মধ্যে টাকা পাঠাতে পারে।</p><div class="row"><button class="btn" onclick="saveWcfg(true)">তোলা চালু করুন</button><button class="btn sec" onclick="saveWcfg(false)">তোলা বন্ধ করুন</button></div></div>';
+  var c=S.wcfg||{},tOn=c.transferOn!==false;
+  return '<div class="card"><b>💰 ওয়ালেট সেটিং</b><p class="mut" style="margin:4px 0 8px">টাকা তোলা (বিকাশ/নগদে) এখন: '+(c.withdrawOn?'<b style="color:var(--red)">চালু</b>':'<b>বন্ধ</b>')+'</p><div class="row"><button class="btn" onclick="saveWcfg(true)">তোলা চালু করুন</button><button class="btn sec" onclick="saveWcfg(false)">তোলা বন্ধ করুন</button></div>'
+  +'<p class="mut" style="margin:12px 0 8px">আইডি দিয়ে টাকা পাঠানো (ক্রেতা↔ক্রেতা) এখন: '+(tOn?'<b style="color:var(--red)">চালু</b>':'<b>বন্ধ</b>')+'<br><small>বন্ধ করলে অ্যাপে পাঠানোর ফর্ম দেখা যাবে না। (আইন নিয়ে নিশ্চিত না হওয়া পর্যন্ত বন্ধ রাখাই নিরাপদ)</small></p><div class="row"><button class="btn" onclick="saveTcfg(true)">পাঠানো চালু</button><button class="btn sec" onclick="saveTcfg(false)">পাঠানো বন্ধ</button></div></div>';
 }
-function saveWcfg(on){db.collection("settings").doc("wallet").set({withdrawOn:on}).then(function(){toast(on?"টাকা তোলা চালু ✓":"টাকা তোলা বন্ধ")},err)}
+function saveWcfg(on){db.collection("settings").doc("wallet").set({withdrawOn:on},{merge:true}).then(function(){toast(on?"টাকা তোলা চালু ✓":"টাকা তোলা বন্ধ")},err)}
+function saveTcfg(on){db.collection("settings").doc("wallet").set({transferOn:on},{merge:true}).then(function(){toast(on?"আইডি ট্রান্সফার চালু ✓":"আইডি ট্রান্সফার বন্ধ")},err)}
 function liveCard(){
   var l=S.live||{};
   return '<div class="card"><b>🔴 ফেসবুক লাইভ (হোমে লাল স্ট্রিপ)</b><p class="mut" style="margin:4px 0 8px">লাইভ শুরুর আগে চালু করুন, শেষ হলে বন্ধ। চাপলে ক্রেতা আপনার লাইভে যাবে।</p>'

@@ -341,6 +341,92 @@ class Api {
   }
 
 
+  // ---- রিসেলার টাকা তোলা (resellerWithdrawals) ----
+  static Future<void> addResellerWd(Map<String, dynamic> data, String uid, String token) async {
+    final id = newId();
+    final aid = newId();
+    final root = 'projects/$kProjectId/databases/(default)/documents';
+    await _commit([
+      {
+        'update': {'name': '$root/resellerWithdrawals/$id', 'fields': data.map((k, v) => MapEntry(k, _encode(v)))},
+        'currentDocument': {'exists': false}
+      },
+      {
+        'update': {
+          'name': '$root/wdAudit/$aid',
+          'fields': {
+            'wd': _encode(id),
+            'uid': _encode(uid),
+            'actor': _encode(uid),
+            'action': _encode('request'),
+            'amount': _encode(data['amount']),
+            'note': _encode('রিসেলারের রিকোয়েস্ট'),
+            'at': _encode(DateTime.now()),
+          }
+        },
+        'currentDocument': {'exists': false}
+      },
+    ], token);
+  }
+
+  static Future<void> cancelResellerWd(String id, String uid, int amount, String token) async {
+    final aid = newId();
+    final root = 'projects/$kProjectId/databases/(default)/documents';
+    await _commit([
+      {
+        'update': {
+          'name': '$root/resellerWithdrawals/$id',
+          'fields': {'status': _encode('cancelled'), 'cancelledAt': _encode(DateTime.now())}
+        },
+        'updateMask': {
+          'fieldPaths': ['status', 'cancelledAt']
+        },
+        'currentDocument': {'exists': true}
+      },
+      {
+        'update': {
+          'name': '$root/wdAudit/$aid',
+          'fields': {
+            'wd': _encode(id),
+            'uid': _encode(uid),
+            'actor': _encode(uid),
+            'action': _encode('cancelled'),
+            'amount': _encode(amount),
+            'note': _encode('রিসেলার নিজে বাতিল করেছে'),
+            'at': _encode(DateTime.now()),
+          }
+        },
+        'currentDocument': {'exists': false}
+      },
+    ], token);
+  }
+
+  static Future<List<Map<String, dynamic>>> myResellerWds(String uid, String token) async {
+    final body = jsonEncode({
+      'structuredQuery': {
+        'from': [
+          {'collectionId': 'resellerWithdrawals'}
+        ],
+        'where': {
+          'fieldFilter': {
+            'field': {'fieldPath': 'uid'},
+            'op': 'EQUAL',
+            'value': {'stringValue': uid}
+          }
+        },
+        'limit': 200
+      }
+    });
+    final r = await http
+        .post(Uri.parse('$_base:runQuery?key=$kApiKey'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'}, body: body)
+        .timeout(_timeout);
+    if (r.statusCode != 200) throw Exception('resellerWds ${r.statusCode}');
+    final list = (jsonDecode(r.body) as List).where((e) => e is Map && e['document'] != null).map((e) => _doc(e['document'])).toList();
+    list.sort((a, b) => ((b['createdAt'] ?? '') as String).compareTo((a['createdAt'] ?? '') as String));
+    return list;
+  }
+
   // ---- ওয়ালেট আইডি ও ট্রান্সফার ----
   static Future<Map<String, dynamic>?> walletCfg() => _one('settings/wallet');
 

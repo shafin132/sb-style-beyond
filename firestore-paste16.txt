@@ -1,0 +1,30 @@
+    match /resellerWithdrawals/{wid} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid','name','phone','amount','method','account','status','createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.amount is int
+        && request.resource.data.amount >= 100
+        && request.resource.data.amount <= 1000000
+        && request.resource.data.method in ['bKash','Nagad','Bank']
+        && request.resource.data.account is string
+        && request.resource.data.account.size() >= 8
+        && request.resource.data.account.size() <= 200
+        && exists(/databases/$(database)/documents/resellers/$(request.auth.uid))
+        && get(/databases/$(database)/documents/resellers/$(request.auth.uid)).data.status == 'approved';
+      allow read: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
+      allow update: if request.auth != null && (
+        (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','trxId','proofNote','note','updatedAt','paidAt','by']))
+        || (resource.data.uid == request.auth.uid
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','cancelledAt'])));
+      allow delete: if false;
+    }
+    match /wdAudit/{aid} {
+      allow create: if request.auth != null
+        && request.resource.data.actor == request.auth.uid
+        && (isAdmin() || request.resource.data.uid == request.auth.uid);
+      allow read: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
+      allow update, delete: if false;
+    }
